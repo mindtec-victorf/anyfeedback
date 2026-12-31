@@ -32,7 +32,7 @@ pub const MAX_FLOW_FILES: usize = 5000;
 const LIVE: &str = "v.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM files t WHERE t.id=v.file_id AND t.deleted_at IS NOT NULL)";
 pub const MIN_FLOW_FILE_BYTES: u64 = 4096;
 pub const TRASH_TTL: f64 = 14.0 * 86400.0;
-const MAX_VERSIONS: i64 = 20;
+pub const MAX_VERSIONS: i64 = 20;
 const HELD: &str = "c.canvas_id=v.id AND c.parent_id IS NULL AND c.state IN ('claimed','doing') AND MAX(COALESCE(c.claimed_at, 0), COALESCE(c.step_at, 0), \
                     COALESCE((SELECT MAX(r.created_at) FROM comments r WHERE r.parent_id=c.id AND r.author='agent'), 0)) > ?2";
 const SCHEMA: &str = "
@@ -894,7 +894,7 @@ impl Store {
         Ok(None)
     }
 
-    /// Create a canvas bound to the chat `chat_id` in the file chosen by `file_for(chat_id, file, name, new_file)` and return
+    /// Create a canvas of loose artboards, as the server did before every new canvas held a flow (see `open_app`), bound to the chat `chat_id` in the file chosen by `file_for(chat_id, file, name, new_file)` and return
     /// {id, title, chat_id, chat_label, file_id}; `name` is `title` for a new file and the chat label (or `title`) otherwise.
     pub fn create_canvas(&self, title: &str, chat_id: &str, chat_label: &str, file: &str, new_file: bool) -> Result<Value> {
         let cid = new_id();

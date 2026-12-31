@@ -158,7 +158,7 @@ pub enum Verb {
     FlowMigrate { #[arg(long, help = "flow folder (repeatable)")] flow: Vec<PathBuf>, #[arg(long, help = "every flow folder a canvas of this machine shows")] linked: bool, #[arg(long = "dry-run", help = "only list what would move")] dry_run: bool, #[arg(long, help = "folder for the full copy made first")] backup: Option<PathBuf> },
     #[command(about = "List what changed in a screen or variant of a flow since it was frozen from the running system: texts, classes, styles, attributes, elements added or removed and stylesheet rules, each with the selector outline prints and the part it comes from; [] when nothing changed; prints {screen, base, changes}, the same for the same files.")]
     Changes { #[command(flatten)] at: FlowAt, #[arg(long, help = "screen or variant id")] screen: String },
-    #[command(about = "List the edited pages a screen or variant had before a new capture replaced each one (flow-refresh and publish --artboard keep them): {page, at, changes, html_url on a canvas}, oldest first.")]
+    #[command(about = "List the last 20 pages a screen or variant had before a publish or a new capture replaced each one: {page, at, changes since it was captured, html_url on a canvas}, oldest first. To go back to one: flow-file --path <page> --out old.html, then flow-file --path <file of the screen> --from old.html.")]
     History { #[command(flatten)] at: FlowAt, #[arg(long, help = "screen or variant id")] artboard: String },
     #[command(about = "Read or write one file of the flow of a canvas: flow.json, screens/<id>.html, parts/<name>.html or a stylesheet or asset in shared/. Without --path it lists them ({files: [{path, bytes}]}); --out saves the file to edit it, --from writes it back (or a new one) and --delete removes it; refused when the flow would be invalid. For one element use get-node and patch, for a part part-get and part-patch.")]
     FlowFile {
@@ -2360,7 +2360,10 @@ pub fn run(cli: Cli) {
             if let Some(src) = from {
                 let b = std::fs::read(&src).map_err(|e| Error::Bad(format!("cannot read {}: {e}", src.display())))?;
                 if crate::flow::private(&crate::flow::states(f), &rel, || Some(b.clone())) { return Err(Error::Bad(format!("{rel} is a saved session, which a flow does not keep: leave it outside and pass --state"))); }
-                shelf::write_all(f, &[(rel.clone(), Some(b.clone()))])?;
+                match (crate::flow::version_at(f, &rel), std::str::from_utf8(&b)) {
+                    (Some(id), Ok(html)) => { crate::flow::publish(&crate::flow::canon(f), Some(&id), "", (None, None), None, html)?; }
+                    _ => shelf::write_all(f, &[(rel.clone(), Some(b.clone()))])?,
+                }
                 return Ok(json!({"path": rel, "bytes": b.len()}));
             }
             let b = std::fs::read(&at).map_err(held)?;
