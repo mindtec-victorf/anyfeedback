@@ -644,7 +644,7 @@ fn reach() -> std::result::Result<String, String> {
         if let Some(p) = live() { return Ok(format!("http://127.0.0.1:{p}")); }
         if copying(&dir) {
             t0 = Instant::now();
-            if !told { eprintln!("anyfeedback: copying the database before this version changes it, once only; a large one takes minutes"); }
+            if !told { eprintln!("anyfeedback: preparing the database for this version, once only; a large one takes minutes"); }
             told = true;
         }
         if child.try_wait().map_err(|e| e.to_string())?.is_some_and(|s| !s.success()) { break; }
@@ -654,9 +654,9 @@ fn reach() -> std::result::Result<String, String> {
     Err(format!("server did not start{}; see {}", said.map_or(String::new(), |w| format!(": {w}")), dir.join("server.log").display()))
 }
 
-/// Return whether the server of the state directory `dir` is copying its database before the first use by this version (see `Store::open`): the unfinished copy is there and something was written to it in the last 60 s.
+/// Return whether the server of the state directory `dir` is busy with its database before it can answer: copying it before the first use by this version (see `Store::open`) or shrinking it (see `Store::shrink`). Either is told by a file of its own beside the database, written to in the last 60 s.
 pub fn copying(dir: &Path) -> bool {
-    std::fs::metadata(dir.join("anyfeedback.db.bak-format.part")).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|d| d < Duration::from_secs(60)))
+    ["anyfeedback.db.bak-format.part", "anyfeedback.db.shrinking"].iter().any(|f| std::fs::metadata(dir.join(f)).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|d| d < Duration::from_secs(60))))
 }
 
 /// Return the reason a server that ended wrote in the part `log` of its log: its last line that starts with "anyfeedback: ", without that start, or nothing.

@@ -230,4 +230,28 @@ mod tests {
         assert_eq!(count("SELECT COUNT(*) FROM bases"), 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn the_room_freed_goes_back_to_the_disk_once_and_only_after_compacting() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-shrink-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("anyfeedback.db");
+        let st = Store::open(&path).unwrap();
+        let c = st.create_canvas("Customers", "s1", "proto", "", true).unwrap()["id"].as_str().unwrap().to_string();
+        let ids: Vec<String> = (0..40).map(|n| st.publish(&c, "A", Some(&page(n)), None, None, None, None, None, None).unwrap()["id"].as_str().unwrap().to_string()).collect();
+        let db = Connection::open(&path).unwrap();
+        crate::squeeze::register(&db).unwrap();
+        db.execute_batch("UPDATE artboards SET html=unz(html)").unwrap();
+        assert!(!st.shrink(0).unwrap());
+        st.compact().unwrap();
+        db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
+        let before = std::fs::metadata(&path).unwrap().len();
+        assert!(!st.shrink(u64::MAX).unwrap());
+        assert!(st.shrink(0).unwrap());
+        assert!(std::fs::metadata(&path).unwrap().len() < before);
+        assert!(!dir.join("anyfeedback.db.shrinking").exists());
+        assert!(!st.shrink(0).unwrap());
+        for (n, id) in ids.iter().enumerate() { assert_eq!(st.artboard_html(id).unwrap().0, page(n as u32)); }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

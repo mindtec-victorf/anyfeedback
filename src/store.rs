@@ -266,6 +266,26 @@ fn erase(db: &Connection, id: &str) -> Result<Vec<String>> {
 /// The number, kept as the `user_version` of the database, of the format this version reads and writes.
 const FORMAT: i64 = 2;
 
+/// Return how many bytes this user may still write on the disk of the folder `dir`, or None when the system does not say.
+#[cfg(windows)]
+fn room(dir: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    let wide: Vec<u16> = dir.as_os_str().encode_wide().chain([0]).collect();
+    let mut free = 0u64;
+    let ok = unsafe { windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut()) };
+    (ok != 0).then_some(free)
+}
+
+/// Return how many bytes this user may still write on the disk of the folder `dir`, or None when the system does not say.
+#[cfg(unix)]
+fn room(dir: &Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
+    let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
+    let ok = unsafe { libc::statvfs(path.as_ptr(), &mut s) } == 0;
+    ok.then(|| s.f_bavail as u64 * s.f_frsize as u64)
+}
+
 /// Index, on each column that holds stored pages (see `crate::squeeze`), the base each names, and drop a base in the
 /// transaction in which the last row naming it goes or changes.
 const BASES: &str = "CREATE INDEX IF NOT EXISTS artboards_base ON artboards(substr(html,5,32)) WHERE typeof(html)='blob'; \
@@ -545,6 +565,29 @@ impl Store {
         db.execute("INSERT OR IGNORE INTO meta VALUES ('schema', '1')", [])?;
         if old != Some(FORMAT) { db.pragma_update(None, "user_version", FORMAT)?; }
         Ok(st)
+    }
+
+    /// Give the disk back the room `compact` freed, once: after it is done, when over a quarter of the database file and over
+    /// `least` bytes are free and the disk has room for the two temporary copies, rewrite the file with VACUUM and empty the
+    /// write-ahead log. Nothing else should be using the database, as at the start of the server, before it answers: a write
+    /// made meanwhile waits for up to 10 s. The file `<database>.shrinking`, written anew at each call that runs, stands beside it while this lasts, for
+    /// `crate::cli::copying`. A VACUUM that fails or is cut leaves the database as it was, to be tried at a later call. Return
+    /// whether it ran.
+    pub fn shrink(&self, least: u64) -> Result<bool> {
+        if self.all("SELECT 1 FROM meta WHERE k='compacted'", params![])?.is_empty() || !self.all("SELECT 1 FROM meta WHERE k='shrunk'", params![])?.is_empty() { return Ok(false); }
+        let db = self.db()?;
+        let of = |name: &str| db.query_row(&format!("PRAGMA {name}"), [], |r| r.get::<_, i64>(0)).map(|n| n.max(0) as u64);
+        let (pages, free, page) = (of("page_count")?, of("freelist_count")?, of("page_size")?);
+        if free * 4 <= pages || free * page <= least { return Ok(false); }
+        let need = (pages - free) * page * 2 + (64 << 20);
+        if self.path.parent().and_then(room).is_some_and(|have| have < need) { return Ok(false); }
+        let mut mark = self.path.clone().into_os_string();
+        mark.push(".shrinking");
+        std::fs::write(&mark, "vacuum")?;
+        let done = db.execute_batch("VACUUM; INSERT OR REPLACE INTO meta VALUES ('shrunk', '1'); PRAGMA wal_checkpoint(TRUNCATE);");
+        let _ = std::fs::remove_file(&mark);
+        done?;
+        Ok(true)
     }
 
     /// Compress what the database still holds as written by an earlier format: the `html` of artboards and versions and the files

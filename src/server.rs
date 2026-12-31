@@ -1841,6 +1841,7 @@ pub async fn run(port: Option<u16>, ready: impl FnOnce(u16)) -> Result<u16> {
         return Ok(start);
     }
     let store = Store::open(&dir.join("anyfeedback.db"))?;
+    if let Err(e) = store.shrink(100 << 20) { eprintln!("anyfeedback: the database file was not shrunk: {e}"); }
     let (listener, real) = bind(start).await?;
     let (tx, _) = broadcast::channel(1024);
     let (cuts, due) = std::sync::mpsc::channel();
