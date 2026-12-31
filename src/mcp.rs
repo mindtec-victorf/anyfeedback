@@ -12,7 +12,7 @@ use std::sync::{mpsc, Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 const SKIP: [&str; 9] = ["stop", "stop-old-watches", "serve", "watch", "edit", "agent-guide", "hook-session-start", "hook-user-prompt", "mcp"];
-const READS: [&str; 16] = ["files", "folders", "changes", "history", "flow-check", "contract", "release", "coverage", "inbox", "notes", "share-url", "outline", "get-node", "part-list", "part-get", "verbs"];
+const READS: [&str; 17] = ["files", "find-secrets", "folders", "changes", "history", "flow-check", "contract", "release", "coverage", "inbox", "notes", "share-url", "outline", "get-node", "part-list", "part-get", "verbs"];
 const ERASES: [(&str, &[&str]); 9] = [
     ("delete-canvas", &[]), ("publish-many", &[]), ("publish", &["artboard", "dir"]), ("finish", &["publish"]), ("part-patch", &["html", "html_file", "text"]),
     ("flow-file", &["from", "delete"]), ("brief", &["text", "unlink"]), ("note", &["drop"]), ("write", &["drop"]),
