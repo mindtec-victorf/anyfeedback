@@ -449,9 +449,9 @@ mod tests {
         let got = st.import_file(&st.export_file(&fid).unwrap().1, "to", "").unwrap();
         let new = st.get_file(got["id"].as_str().unwrap()).unwrap()["canvases"][0]["id"].as_str().unwrap().to_string();
         let id = st.get_canvas(&new).unwrap()["artboards"][0]["id"].as_str().unwrap().to_string();
-        st.set_artboard_state(&id, "chosen").unwrap();
-        assert_eq!(seen(&st, &new, &id)["approval"], Value::Null);
-        assert!(!st.approved(&id).unwrap());
+        st.write("UPDATE artboards SET state='approved' WHERE id=?", params![id]).unwrap();
+        let one = seen(&st, &new, &id);
+        assert_eq!((one["state"].clone(), one["approval"].clone(), st.due(&id).unwrap()), (json!("active"), Value::Null, Some(vec![])));
         press(&st, &new, &id, "approved");
         assert_eq!(seen(&st, &new, &id)["approval"]["changed"], json!(false));
     }
