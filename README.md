@@ -70,14 +70,18 @@ Without it nothing else works: the hooks and the skills only say how to install 
 [AnyFeedback-x86_64-pc-windows-msvc-setup.exe](https://github.com/mindtec-victorf/anyfeedback/releases/latest/download/AnyFeedback-x86_64-pc-windows-msvc-setup.exe)
 in the browser and open it yourself. It installs the desktop app, where agents open canvases, and the binary. Do not have an
 agent run it: from inside the Claude desktop app, Windows puts the app in a private folder that the shortcut does not use.
-The setup is not signed yet, so Windows or the antivirus may ask before running it; `SHA256SUMS` in the
-[release](https://github.com/mindtec-victorf/anyfeedback/releases/latest) has its hash.
+The setup carries no Windows code-signing certificate, so Windows may warn of an unknown publisher; `SHA256SUMS` in the
+[release](https://github.com/mindtec-victorf/anyfeedback/releases/latest) has its hash. From then on, the app installs an
+update only when the release signature matches.
 
-**macOS and Linux:** run the installer from the plugin folder. It checks the download against the release's `SHA256SUMS`.
+**Linux:** run the installer from the plugin folder. It needs `openssl`, and checks the download against the release's
+signed `SHA256SUMS`.
 
 ```bash
 sh install.sh
 ```
+
+There is no macOS version yet.
 
 With Claude Code in WSL, install only on Windows: the hook and the skill in WSL use the binary installed there, so WSL and
 the desktop app share one server and one database. `install.sh` in WSL is not needed.
@@ -106,7 +110,7 @@ You comment on the canvas:
 | Several places, one comment | hold **Shift** while clicking, release to write |
 | Comment on the canvas itself | click empty canvas ("where is the detail artboard?") |
 | Save for later | **Enter**, or **Esc** (keeps what you wrote as a draft on its pin) |
-| Send to the agent now | **Ctrl+Enter** (**Cmd+Enter** on macOS) |
+| Send to the agent now | **Ctrl+Enter** (**Cmd+Enter** on a Mac browser) |
 | Send the saved ones | right-click the canvas or an artboard |
 | Pan / zoom | wheel pans; **Ctrl+wheel** or pinch zooms |
 | Fit everything / 100% | **Shift+1** / **Shift+0** |
@@ -159,8 +163,9 @@ The agent picks a chat id (for example `codex-customers`) and loops on
 needs no background watcher and no hook.
 
 Agents that speak MCP (Claude Desktop, Cursor, Codex and others) can use the same verbs as tools:
-`anyfeedback mcp` serves them over stdio, one tool per verb (`open`, `publish`, `wait`,
-`start`, `finish`...), with the guide as the server's instructions.
+`anyfeedback mcp` serves them over stdio: a short list of tools for the daily loop (`open`, `publish`, `wait`, `start`,
+`finish`...), `verbs`, which tells every other verb, `run`, which runs any of them, one or several in one call, and `erase`
+for what erases something whole. The guide comes as the server's instructions.
 
 ```json
 { "mcpServers": { "anyfeedback": { "command": "anyfeedback", "args": ["mcp"] } } }
