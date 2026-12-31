@@ -13,7 +13,12 @@ use std::time::Duration;
 
 const SKIP: [&str; 9] = ["stop", "stop-old-watches", "serve", "watch", "edit", "agent-guide", "hook-session-start", "hook-user-prompt", "mcp"];
 const READS: [&str; 16] = ["files", "folders", "changes", "history", "flow-check", "contract", "release", "coverage", "inbox", "notes", "share-url", "outline", "get-node", "part-list", "part-get", "verbs"];
-const ERASES: [&str; 9] = ["delete-canvas", "flow-file", "flow-refresh", "write", "note", "brief", "part-patch", "flow-migrate", "run"];
+const ERASES: [(&str, &[&str]); 9] = [
+    ("delete-canvas", &[]), ("publish-many", &[]), ("publish", &["artboard", "dir"]), ("finish", &["publish"]), ("part-patch", &["html", "html_file", "text"]),
+    ("flow-file", &["from", "delete"]), ("brief", &["text", "unlink"]), ("note", &["drop"]), ("write", &["drop"]),
+];
+const MAX_STEPS: usize = 50;
+const THROUGH: [&str; 2] = ["run", "erase"];
 const WAIT_SECS: u64 = 50;
 const DAILY: [(&str, &str, &[&str]); 15] = [
     ("open", "Open a new canvas titled title for this chat and return its id and url.", &["title", "chat", "label", "file"]),
@@ -34,7 +39,9 @@ const DAILY: [(&str, &str, &[&str]); 15] = [
 ];
 const INSTRUCTIONS: &str = "AnyFeedback shows your artboards (HTML screens) on a local canvas, where people pin comments; you receive them, change the artboard and answer on the pin.
 
-The listed tools cover the daily loop. Every other verb runs through `run` with {verb, arguments}; `verbs` lists them, and `verbs` with names returns their arguments, also the less used ones of the listed tools, which take them directly. File paths are absolute paths on this computer.
+The listed tools cover the daily loop. Every other verb runs through `run` with {verb, arguments}; `verbs` lists them, and `verbs` with names returns their arguments, also the less used ones of the listed tools, which take them directly. What erases or replaces something whole goes through its own tool or `erase`, never through `run`. File paths are absolute paths on this computer.
+
+Do in one `run` what needs no look in between, such as steps [{verb: \"open\", arguments: {...}}, {verb: \"publish\", arguments: {canvas: {\"$ref\": 0, \"path\": \"/id\"}, ...}}], or patch, get_node and finish. It stops at the first step that fails; those before it stay done.
 
 A failure returns {error, message, saved}: saved is false when nothing changed, else what did; after \"unknown\", look before repeating. verify and coverage that do not pass return their report as an error too: read its log.
 
@@ -112,10 +119,29 @@ fn property(a: &Arg) -> Value {
     p
 }
 
-/// Return the marks of the verb `name`: whether it only reads, and, when it writes, whether it may erase or replace something.
+/// Return the marks of the tool or verb `name`: whether it only reads, and, when it writes, whether some call of it erases (see `erases`).
 fn marks(name: &str) -> Value {
     let name = name.replace('_', "-");
-    if READS.contains(&name.as_str()) { json!({"readOnlyHint": true}) } else { json!({"readOnlyHint": false, "destructiveHint": ERASES.contains(&name.as_str())}) }
+    if READS.contains(&name.as_str()) { return json!({"readOnlyHint": true}); }
+    let erases = name == "erase" || ERASES.iter().any(|(n, _)| *n == name) || ["shot", "snapshot", "export"].contains(&name.as_str());
+    json!({"readOnlyHint": false, "destructiveHint": erases})
+}
+
+/// Return whether the call of the verb `c` with `args` loses something whole that AnyFeedback keeps no copy of: a verb of ERASES with one of its arguments
+/// there, or any call when it lists none, and any verb whose `out` is a file that already exists. Changing one element is not erasing, so part-patch with a
+/// selector does not count.
+fn erases(c: &Clap, args: &Map<String, Value>) -> bool {
+    let given = |k: &&str| args.iter().any(|(n, v)| n.replace('-', "_") == **k && !v.is_null() && *v != json!(false));
+    let element = c.get_name() == "part-patch" && args.get("selector").and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty());
+    let over = args.get("out").and_then(Value::as_str).is_some_and(|p| std::path::Path::new(p).is_file());
+    over || !element && ERASES.iter().any(|(n, when)| *n == c.get_name() && (when.is_empty() || when.iter().any(given)))
+}
+
+/// Return why `run` does not take the call of the verb `c` with `args`, naming the tool that does, or None when it takes it.
+fn barred(c: &Clap, args: &Map<String, Value>) -> Option<String> {
+    let name = c.get_name().replace('-', "_");
+    let own = if DAILY.iter().any(|(n, ..)| *n == name) { &name } else { "erase" };
+    erases(c, args).then(|| format!("{name} with these arguments erases or replaces something whole, so run does not take it: call the tool {own}"))
 }
 
 /// Return the MCP tool of the verb `c` described by `about`, with every option or, when given, only those named in `only`, in that order.
@@ -129,14 +155,20 @@ fn tool(c: &Clap, about: &str, only: Option<&[&str]>) -> Value {
     json!({"name": name, "description": about, "inputSchema": {"type": "object", "properties": props, "required": required}, "annotations": marks(&name)})
 }
 
-/// Return the MCP tools of the list: the verbs of the daily loop with their usual options, `verbs`, which tells every other verb and option, and `run`,
-/// which runs any verb by name, so a client that never reloads its list still reaches all of them.
+/// Return the MCP tools of the list: the verbs of the daily loop with their usual options, `verbs`, which tells every other verb and option, `run`,
+/// which runs verbs by name, one or several in order, and `erase`, which runs the calls that erase (see `erases`), so a client that never reloads its list
+/// still reaches all of them.
 pub fn tools() -> Vec<Value> {
     let mut out: Vec<Value> = DAILY.iter().filter_map(|(n, about, only)| Some(tool(verb(n)?, about, Some(only)))).collect();
     out.push(json!({"name": "verbs", "description": "List the verbs that are not tools here (flows, parts, files, folders, approval, export, phone and more), or return the full arguments of those in names.",
         "inputSchema": {"type": "object", "properties": {"names": {"type": "array", "items": {"type": "string"}, "description": "verbs to describe, or reading or warnings for those parts of the guide"}}, "required": []}, "annotations": marks("verbs")}));
-    out.push(json!({"name": "run", "description": "Run any verb by name, with the arguments verbs tells. It may erase: check the verb first.",
-        "inputSchema": {"type": "object", "properties": {"verb": {"type": "string", "description": "name of the verb, such as flow_import"}, "arguments": {"type": "object", "description": "its arguments by name"}}, "required": ["verb"]}, "annotations": marks("run")}));
+    let (verb, arguments) = (json!({"type": "string", "description": "name of the verb, such as flow_import"}), json!({"type": "object", "description": "its arguments by name"}));
+    let steps = json!({"type": "array", "maxItems": MAX_STEPS, "description": "verbs to run in order instead of verb; an argument written {\"$ref\": n, \"path\": \"/id\"} takes what step n (from 0) returned, at that JSON pointer",
+        "items": {"type": "object", "properties": {"verb": verb, "arguments": arguments}, "required": ["verb"]}});
+    out.push(json!({"name": "run", "description": "Run one verb by name, or several in one call with steps: any but wait and what erases. It stops at the first step that fails and tells which one and what the others returned.",
+        "inputSchema": {"type": "object", "properties": {"verb": verb, "arguments": arguments, "steps": steps}, "required": []}, "annotations": marks("run")}));
+    out.push(json!({"name": "erase", "description": "Run one verb that erases or replaces something whole with no copy kept: delete_canvas, publish_many, note or write with drop, flow_file with from or delete, part_patch of a whole part, or an out file that exists.",
+        "inputSchema": {"type": "object", "properties": {"verb": verb, "arguments": arguments}, "required": ["verb"]}, "annotations": marks("erase")}));
     out
 }
 
@@ -236,6 +268,82 @@ fn run(cmd: &[String], stop: &AtomicBool) -> std::io::Result<Option<(bool, Vec<S
     done
 }
 
+/// Run the verb `c` with `args`, giving `wait` its MCP default, and return whether it succeeded with its texts, as `run` does; arguments it does not take
+/// give the usage error, with nothing run. None when `stop` turned true.
+fn act(c: &Clap, mut args: Map<String, Value>, stop: &AtomicBool) -> Option<(bool, Vec<String>)> {
+    if c.get_name() == "wait" && args.get("timeout").is_none_or(Value::is_null) { args.insert("timeout".into(), json!(WAIT_SECS)); }
+    if let Some(e) = wrong(c, &args) { return Some((false, vec![refused(&e)])); }
+    run(&argv(c.get_name(), &args)?, stop).unwrap_or_else(|e| Some((false, vec![broken(&e.to_string(), json!(false))])))
+}
+
+/// Return the verb and the arguments of each step of `list`, or why none of them may run: a list that is not of 1 to MAX_STEPS steps, or a step that names no
+/// verb, is a wait, has wrong arguments (see `wrong`), erases (see `barred`) or refers to a step that is not before it.
+fn planned(list: &Value) -> Result<Vec<(&'static Clap, Map<String, Value>)>, String> {
+    let list = list.as_array().filter(|l| (1..=MAX_STEPS).contains(&l.len())).ok_or(format!("steps must be a list of 1 to {MAX_STEPS} {{verb, arguments}}"))?;
+    list.iter().enumerate().map(|(i, s)| {
+        let name = s["verb"].as_str().unwrap_or("");
+        let at = |m: String| format!("step {i}: {m}; no step ran");
+        let c = verb(name).ok_or_else(|| at(format!("no verb {name:?}; call verbs for the list")))?;
+        if c.get_name() == "wait" { return Err(at("wait is a call of its own: call the tool wait".into())); }
+        let args = object(&s["arguments"]).as_object().cloned().unwrap_or_default();
+        if let Some(e) = wrong(c, &args).or_else(|| barred(c, &args)) { return Err(at(e)); }
+        if let Some(n) = refs(&Value::Object(args.clone())).into_iter().find(|n| n.as_u64().is_none_or(|n| n >= i as u64)) { return Err(at(format!("$ref {n} is not a step before it"))); }
+        Ok((c, args))
+    }).collect()
+}
+
+/// Return the `$ref` of every {"$ref", "path"} in `v`.
+fn refs(v: &Value) -> Vec<&Value> {
+    match v {
+        Value::Object(o) => o.get("$ref").map(|n| vec![n]).unwrap_or_else(|| o.values().flat_map(refs).collect()),
+        Value::Array(l) => l.iter().flat_map(refs).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Return `v` with every {"$ref": n, "path": p} in it replaced by what is at the JSON pointer `p`, the whole when there is none, of `done[n]`, what step n
+/// returned; fail when nothing is there.
+fn filled(v: &Value, done: &[Value]) -> Result<Value, String> {
+    Ok(match v {
+        Value::Object(o) => match o.get("$ref") {
+            Some(n) => {
+                let path = o.get("path").and_then(Value::as_str).unwrap_or("");
+                n.as_u64().and_then(|n| done.get(n as usize)).and_then(|d| d.pointer(path)).cloned().ok_or(format!("step {n} returned nothing at {path:?}"))?
+            }
+            None => Value::Object(o.iter().map(|(k, x)| Ok((k.clone(), filled(x, done)?))).collect::<Result<_, String>>()?),
+        },
+        Value::Array(l) => Value::Array(l.iter().map(|x| filled(x, done)).collect::<Result<_, _>>()?),
+        _ => v.clone(),
+    })
+}
+
+/// Run the steps `list` in order, each with what it takes from the ones before (see `filled`), and return whether all succeeded with one JSON text: {steps},
+/// each {verb, result}, the result being the JSON the verb printed or its text. Nothing runs when `planned` refuses the list. At the first step that fails it
+/// stops and the text is {error, message, saved, failed_step, not_run, steps}: `steps` ends with the failed one, and `saved` is what that one says when no
+/// step before it may have written, else {steps: the numbers of those, failed_step: what the failed one says}. None when `stop` turned true: the step that
+/// was running is killed and the next ones do not run.
+fn several(list: &Value, stop: &AtomicBool) -> Option<(bool, Vec<String>)> {
+    let plan = match planned(list) { Ok(p) => p, Err(e) => return Some((false, vec![refused(&e)])) };
+    let (mut done, mut told, mut wrote) = (Vec::new(), Vec::new(), Vec::new());
+    for (i, (c, args)) in plan.iter().enumerate() {
+        let name = c.get_name().replace('-', "_");
+        let ready = filled(&Value::Object(args.clone()), &done).map(|v| v.as_object().cloned().unwrap_or_default()).and_then(|a| barred(c, &a).map_or(Ok(a), Err));
+        let (ok, texts) = match ready { Ok(a) => act(c, a, stop)?, Err(e) => (false, vec![refused(&e)]) };
+        let result = texts.first().map(|t| serde_json::from_str(t).unwrap_or_else(|_| json!(t))).unwrap_or(Value::Null);
+        told.push(json!({"verb": name, "result": result}));
+        if texts.len() > 1 { told[i]["note"] = json!(texts[1..].join("\n")); }
+        if !ok {
+            let own = if result["saved"].is_null() { json!("unknown") } else { result["saved"].clone() };
+            let why = result["message"].as_str().map(|m| format!(": {m}")).unwrap_or_default();
+            return Some((false, vec![json!({"error": result["error"].as_str().unwrap_or("failed"), "message": format!("step {i} ({name}) failed{why}"),
+                "saved": if wrote.is_empty() { own } else { json!({"steps": wrote, "failed_step": own}) }, "failed_step": i, "not_run": plan.len() - i - 1, "steps": told}).to_string()]));
+        }
+        if !READS.contains(&c.get_name()) { wrote.push(i); }
+        done.push(result);
+    }
+    Some((true, vec![json!({"steps": told}).to_string()]))
+}
+
 /// Return the usage error JSON for what clap wrote on stderr, `err`: its message without the usage lines, in the names of MCP.
 fn misused(err: &str) -> String {
     let said = err.split("\n\nUsage:").next().unwrap_or(err).split("\n\nFor more").next().unwrap_or("").trim_start_matches("error: ");
@@ -264,7 +372,7 @@ fn broken(message: &str, saved: Value) -> String {
 }
 
 /// Answer one JSON-RPC request of the MCP protocol: `initialize` (tools capability and the instructions), `ping`,
-/// `tools/list` and `tools/call`, which runs a verb as a child process of this binary and returns its output as text,
+/// `tools/list` and `tools/call`, which runs a verb, or the steps of `run`, as child processes of this binary and returns the output as text,
 /// flagged as an error when the verb fails. Return None for a notification, which gets no answer.
 pub fn answer(req: &Value) -> Option<Value> {
     reply(req, &AtomicBool::new(false))
@@ -286,24 +394,27 @@ fn reply(req: &Value, stop: &AtomicBool) -> Option<Value> {
         "tools/list" => json!({"tools": tools()}),
         "tools/call" => {
             let told = |ok: bool, texts: Vec<String>| json!({"content": texts.iter().map(|t| json!({"type": "text", "text": t})).collect::<Vec<_>>(), "isError": !ok});
-            let (name, mut args) = asked(&req["params"]);
+            let (name, args) = asked(&req["params"]);
+            let through = req["params"]["name"].as_str().filter(|t| THROUGH.contains(t));
             if name == "verbs" {
                 let names: Vec<String> = match &args["names"] {
                     Value::Array(l) => l.iter().filter_map(|n| n.as_str().map(str::to_string)).collect(),
                     n => n.as_str().unwrap_or("").split(',').map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).collect(),
                 };
                 match verbs(&names) { Ok(t) => told(true, vec![t]), Err(e) => told(false, vec![refused(&e)]) }
+            } else if let Some(list) = listed(&req["params"]) {
+                let (ok, texts) = if name.is_empty() { several(&list, stop)? } else { (false, vec![refused("run takes verb or steps, not both")]) };
+                told(ok, texts)
             } else if let Some(c) = verb(&name) {
-                if c.get_name() == "wait" && args["timeout"].is_null() { args["timeout"] = json!(WAIT_SECS); }
                 let args = args.as_object().cloned().unwrap_or_default();
-                match wrong(c, &args) {
-                    Some(e) => told(false, vec![refused(&e)]),
-                    None => match run(&argv(&name, &args)?, stop) {
-                        Ok(done) => { let (ok, texts) = done?; told(ok, texts) }
-                        Err(e) => told(false, vec![broken(&e.to_string(), json!(false))]),
-                    },
-                }
-            } else if req["params"]["name"] == "run" {
+                let other = match through {
+                    Some("run") => barred(c, &args),
+                    Some("erase") if wrong(c, &args).is_none() && !erases(c, &args) => Some(format!("{} with these arguments erases nothing: call run", c.get_name().replace('-', "_"))),
+                    _ => None,
+                };
+                let (ok, texts) = match other { Some(e) => (false, vec![refused(&e)]), None => act(c, args, stop)? };
+                told(ok, texts)
+            } else if through.is_some() {
                 told(false, vec![refused(&format!("no verb {name:?}; call verbs for the list"))])
             } else {
                 return Some(problem(id, -32602, &format!("unknown tool {name:?}; call the tool verbs for the list")));
@@ -314,16 +425,27 @@ fn reply(req: &Value, stop: &AtomicBool) -> Option<Value> {
     Some(json!({"jsonrpc": "2.0", "id": id, "result": result}))
 }
 
-/// Return the verb a `tools/call` with `params` asks for and its arguments, an object: those of the tool itself, or, for `run`, the ones inside its
-/// arguments, taken too when the client wrote them as JSON text.
-fn asked(params: &Value) -> (String, Value) {
-    let object = |v: &Value| match v {
+/// Return `v` when it is an object, the object it writes as JSON text, or an empty one.
+fn object(v: &Value) -> Value {
+    match v {
         Value::Object(_) => v.clone(),
         Value::String(t) => serde_json::from_str(t).ok().filter(Value::is_object).unwrap_or_else(|| json!({})),
         _ => json!({}),
-    };
-    let args = object(&params["arguments"]);
-    if params["name"] == "run" { (args["verb"].as_str().unwrap_or("").to_string(), object(&args["arguments"])) } else { (params["name"].as_str().unwrap_or("").to_string(), args) }
+    }
+}
+
+/// Return the verb a `tools/call` with `params` asks for and its arguments, an object: those of the tool itself, or, for `run` and `erase`, the ones inside
+/// its arguments, taken too when the client wrote them as JSON text.
+fn asked(params: &Value) -> (String, Value) {
+    let (tool, args) = (params["name"].as_str().unwrap_or(""), object(&params["arguments"]));
+    if THROUGH.contains(&tool) { (args["verb"].as_str().unwrap_or("").to_string(), object(&args["arguments"])) } else { (tool.to_string(), args) }
+}
+
+/// Return the steps a `tools/call` with `params` gives `run`, taken too when the client wrote them as JSON text, or None for any other call.
+fn listed(params: &Value) -> Option<Value> {
+    let steps = object(&params["arguments"])["steps"].clone();
+    if params["name"] != "run" || steps.is_null() { return None; }
+    Some(steps.as_str().and_then(|t| serde_json::from_str(t).ok()).unwrap_or(steps))
 }
 
 /// Return the JSON-RPC error `code` with `message` for the request `id`.
@@ -353,13 +475,13 @@ pub fn serve() {
     crate::cli::keep_std_handles();
     type Calls = Mutex<HashMap<String, Arc<AtomicBool>>>;
     let calls: Arc<Calls> = Arc::default();
-    let act = |calls: &Calls, req: &Value, stop: &AtomicBool| {
+    let deal = |calls: &Calls, req: &Value, stop: &AtomicBool| {
         let said = if stop.load(Relaxed) { None } else { reply(req, stop) };
         calls.lock().unwrap_or_else(|e| e.into_inner()).remove(&req["id"].to_string());
         if let Some(r) = said { say(&r); }
     };
     let (queue, next) = mpsc::channel::<(Value, Arc<AtomicBool>)>();
-    let worker = std::thread::spawn({ let calls = calls.clone(); move || for (req, stop) in next { act(&calls, &req, &stop); } });
+    let worker = std::thread::spawn({ let calls = calls.clone(); move || for (req, stop) in next { deal(&calls, &req, &stop); } });
     let mut waits: Vec<(Arc<AtomicBool>, std::thread::JoinHandle<()>)> = Vec::new();
     let (mut stdin, mut line) = (std::io::stdin().lock(), Vec::new());
     while { line.clear(); stdin.read_until(b'\n', &mut line).is_ok_and(|n| n > 0) } {
@@ -370,7 +492,7 @@ pub fn serve() {
             continue;
         }
         let name = asked(&req["params"]).0;
-        if req["method"] != "tools/call" || req.get("id").is_none() || verb(&name).is_none() {
+        if req["method"] != "tools/call" || req.get("id").is_none() || verb(&name).is_none() && listed(&req["params"]).is_none() {
             if let Some(r) = answer(&req) { say(&r); }
             continue;
         }
@@ -379,7 +501,7 @@ pub fn serve() {
         if name == "wait" {
             waits.retain(|(_, t)| !t.is_finished());
             let (calls, held) = (calls.clone(), stop.clone());
-            waits.push((stop, std::thread::spawn(move || act(&calls, &req, &held))));
+            waits.push((stop, std::thread::spawn(move || deal(&calls, &req, &held))));
         } else {
             let _ = queue.send((req, stop));
         }
@@ -419,7 +541,13 @@ mod tests {
             for (name, p) in t["inputSchema"]["properties"].as_object().unwrap() { assert!(p["description"].is_string() && p["type"].is_string(), "{} {name}", t["name"]); }
         }
         for (name, _, only) in super::DAILY { assert_eq!(super::tools().iter().find(|t| t["name"] == name).unwrap()["inputSchema"]["properties"].as_object().unwrap().len(), only.len(), "{name}"); }
-        for name in super::READS.iter().chain(&super::ERASES) { assert!(["verbs", "run"].contains(name) || super::verb(name).is_some(), "{name}"); }
+        for name in super::READS { assert!(name == "verbs" || super::verb(name).is_some(), "{name}"); }
+        for (name, when) in super::ERASES {
+            let known: Vec<String> = super::options(super::verb(name).unwrap()).map(|(n, _)| n).collect();
+            assert!(when.iter().all(|w| known.iter().any(|k| k == w)), "{name}");
+        }
+        let hint = |n: &str| list.iter().find(|t| t["name"] == n).unwrap()["annotations"]["destructiveHint"].clone();
+        assert_eq!((hint("run"), hint("erase"), hint("reply")), (false.into(), true.into(), false.into()));
     }
 
     #[test]
@@ -443,6 +571,45 @@ mod tests {
         assert!(said(call("run", serde_json::json!({"verb": "serve"}))).contains("no verb"));
         assert_eq!(call("serve", serde_json::json!({}))["error"]["code"], -32602);
         assert_eq!(super::misused("error: the argument '--html-file <HTML_FILE>' cannot be used\n\nUsage: x\n"), "{\"error\":\"usage\",\"message\":\"the argument 'html_file <HTML_FILE>' cannot be used\",\"saved\":false}");
+    }
+
+    #[test]
+    fn what_erases_has_its_own_tool_alone_or_in_a_list() {
+        let said = |r: serde_json::Value| { assert_eq!(r["result"]["isError"], true, "{r}"); r["result"]["content"][0]["text"].as_str().unwrap().to_string() };
+        let step = |verb: &str, args: serde_json::Value| serde_json::json!({"verb": verb, "arguments": args});
+        let here = std::env::current_exe().unwrap().to_string_lossy().into_owned();
+        for (verb, args, own) in [
+            ("delete_canvas", serde_json::json!({"canvas": "c"}), "erase"), ("note", serde_json::json!({"canvas": "c", "drop": 1}), "erase"),
+            ("flow-file", serde_json::json!({"canvas": "c", "path": "a", "delete": true}), "erase"), ("part_patch", serde_json::json!({"canvas": "c", "part": "p", "html-file": "x"}), "erase"),
+            ("snapshot", serde_json::json!({"url": "http://127.0.0.1:1", "out": here}), "erase"), ("brief", serde_json::json!({"canvas": "c", "text": ""}), "brief"),
+            ("publish", serde_json::json!({"canvas": "c", "artboard": "a", "file": "x"}), "publish"), ("finish", serde_json::json!({"comment": 1, "text": "t", "publish": ["a=b"]}), "finish"),
+        ] {
+            let end = format!("call the tool {own}");
+            assert!(said(call("run", step(verb, args.clone()))).contains(&end), "{verb}");
+            let list = said(call("run", serde_json::json!({"steps": [step("files", serde_json::json!({})), step(verb, args)]})));
+            assert!(list.contains("step 1: ") && list.contains(&end) && list.contains("no step ran"), "{list}");
+        }
+        for (verb, args) in [("note", serde_json::json!({"canvas": "c", "text": "t"})), ("flow_file", serde_json::json!({"canvas": "c", "path": "a", "delete": false})),
+            ("part_patch", serde_json::json!({"canvas": "c", "part": "p", "selector": "b", "text": "t"})), ("publish", serde_json::json!({"canvas": "c", "label": "l", "file": "x"}))] {
+            assert!(super::barred(super::verb(verb).unwrap(), args.as_object().unwrap()).is_none(), "{verb}");
+            assert!(said(call("erase", step(verb, args))).contains("erases nothing: call run"), "{verb}");
+        }
+    }
+
+    #[test]
+    fn a_list_that_cannot_run_whole_does_not_start_and_a_step_takes_what_another_returned() {
+        let refused = |steps: serde_json::Value| super::planned(&steps).map(|_| ()).unwrap_err();
+        let step = |verb: &str, args: serde_json::Value| serde_json::json!({"verb": verb, "arguments": args});
+        assert!(refused(serde_json::json!([])).contains("1 to 50"));
+        assert!(refused(serde_json::json!([step("wait", serde_json::json!({"chat": "c"}))])).contains("call the tool wait"));
+        assert!(refused(serde_json::json!([step("nope", serde_json::json!({}))])).contains("no verb"));
+        assert!(refused(serde_json::json!([step("reply", serde_json::json!({"comment": 1}))])).contains("reply needs text"));
+        assert!(refused(serde_json::json!([step("open_canvas", serde_json::json!({"canvas": {"$ref": 0, "path": "/id"}}))])).contains("$ref 0 is not a step before it"));
+        let done = [serde_json::json!({"id": "c1", "l": [7]})];
+        let args = serde_json::json!({"canvas": {"$ref": 0, "path": "/id"}, "comment": [{"$ref": 0, "path": "/l/0"}, 8], "text": "t"});
+        assert_eq!(super::filled(&args, &done).unwrap(), serde_json::json!({"canvas": "c1", "comment": [7, 8], "text": "t"}));
+        assert!(super::filled(&serde_json::json!({"$ref": 0, "path": "/no"}), &done).unwrap_err().contains("step 0 returned nothing at \"/no\""));
+        assert!(call("run", serde_json::json!({"verb": "files", "steps": []}))["result"]["content"][0]["text"].as_str().unwrap().contains("not both"));
     }
 
     #[test]

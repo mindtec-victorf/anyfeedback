@@ -546,7 +546,7 @@ def test_mcp_lists_the_daily_tools_and_runs_every_verb(env):
     assert sorted(out, key=str) == [1, 2, 3, 4, 5, 6, None]
     assert out[1]["result"]["capabilities"] == {"tools": {}} and "start" in out[1]["result"]["instructions"]
     tools = {t["name"]: t for t in out[2]["result"]["tools"]}
-    assert {"open", "publish", "wait", "start", "finish", "verbs", "run"} <= set(tools) and not {"serve", "watch", "mcp", "note"} & set(tools)
+    assert {"open", "publish", "wait", "start", "finish", "verbs", "run", "erase"} <= set(tools) and not {"serve", "watch", "mcp", "note"} & set(tools)
     assert [f["title"] for f in json.loads(out[6]["result"]["content"][0]["text"])] == ["Via MCP"]
     assert tools["finish"]["description"] and set(tools["finish"]["inputSchema"]["required"]) == {"comment", "text"}
     assert tools["finish"]["inputSchema"]["properties"]["publish"]["type"] == "array"
