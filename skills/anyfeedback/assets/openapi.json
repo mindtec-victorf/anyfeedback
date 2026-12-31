@@ -11,6 +11,318 @@
   }
  ],
  "paths": {
+  "/api/render": {
+   "get": {
+    "summary": "Picture of a page of this server, of the box x, y, cw, ch when the four are given. X-Animated is 1 when the page was still moving.",
+    "parameters": [
+     {
+      "name": "src",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "w",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "h",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "x",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "number"
+      }
+     },
+     {
+      "name": "y",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "number"
+      }
+     },
+     {
+      "name": "cw",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "number"
+      }
+     },
+     {
+      "name": "ch",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "number"
+      }
+     },
+     {
+      "name": "scale",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "number"
+      }
+     },
+     {
+      "name": "fmt",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "PNG, or JPEG with fmt=jpeg",
+      "content": {
+       "image/png": {},
+       "image/jpeg": {}
+      }
+     },
+     "400": {
+      "description": "src is not a page of this server"
+     },
+     "403": {
+      "description": "asked by a page of another origin"
+     },
+     "404": {
+      "description": "no Chrome or Edge installed"
+     }
+    }
+   }
+  },
+  "/api/cast": {
+   "get": {
+    "summary": "The latest frame of a page of this server kept open for its live picture. X-Seq numbers it; give it back in since to get only a newer one.",
+    "parameters": [
+     {
+      "name": "src",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "w",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "h",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "x",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "number"
+      }
+     },
+     {
+      "name": "y",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "number"
+      }
+     },
+     {
+      "name": "cw",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "number"
+      }
+     },
+     {
+      "name": "ch",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "number"
+      }
+     },
+     {
+      "name": "scale",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "number"
+      }
+     },
+     {
+      "name": "since",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "gpu",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "JPEG",
+      "content": {
+       "image/jpeg": {}
+      }
+     },
+     "204": {
+      "description": "no frame newer than since"
+     },
+     "400": {
+      "description": "src is not a page of this server"
+     },
+     "403": {
+      "description": "asked by a page of another origin"
+     },
+     "404": {
+      "description": "no Chrome or Edge installed"
+     }
+    }
+   }
+  },
+  "/api/files/{id}/archive": {
+   "post": {
+    "summary": "Archive a file: it is listed apart and keeps working.",
+    "tags": [
+     "files"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/api/files/{id}/unarchive": {
+   "post": {
+    "summary": "Take a file out of the archive.",
+    "tags": [
+     "files"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/api/comments/{id}/step": {
+   "post": {
+    "summary": "Record what the agent is doing now on a comment, shown on its pin.",
+    "tags": [
+     "comments"
+    ],
+    "responses": {
+     "200": {
+      "description": "JSON result"
+     },
+     "400": {
+      "description": "invalid input, {error}"
+     },
+     "404": {
+      "description": "unknown id, {error}"
+     },
+     "409": {
+      "description": "the person stopped it, {error}"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "text": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "text"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/health": {
    "get": {
     "summary": "Health check: {ok, pid, version}. A server of another version is never reused.",
