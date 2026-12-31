@@ -243,7 +243,7 @@ fn js(code: u16, v: &Value) -> Resp {
 /// Build the JSON error response of `e`: 404, 400, 409, 413 or 500 with {"error": message}, and 413 with
 /// {"error": message, "limit": {kind, max, value}} for a `Limit`.
 fn fail(e: Error) -> Resp {
-    let code = match e { Error::NotFound(_) => 404, Error::Bad(_) => 400, Error::Conflict(_) => 409, Error::TooLarge | Error::Limit { .. } => 413, Error::Internal(_) => 500 };
+    let code = match e { Error::NotFound(_) => 404, Error::Bad(_) => 400, Error::Conflict(_) => 409, Error::TooLarge | Error::Limit { .. } => 413, Error::Internal(_) | Error::Copy { .. } => 500 };
     let mut v = json!({"error": e.to_string()});
     if matches!(e, Error::Limit { .. }) { v["limit"] = e.limit(); }
     js(code, &v)
@@ -547,6 +547,7 @@ impl App {
                     let body = t.replacen(&old, &new, 1);
                     (p, body)
                 };
+                flow::grows(&dir, &target, body.len() as u64)?;
                 shelf::write(&target, body.as_bytes())?;
                 json!(target.strip_prefix(&dir).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_else(|_| target.to_string_lossy().into_owned()))
             }
@@ -972,7 +973,10 @@ impl App {
                 r = st.comment(rid)?;
             }
             self.emit(r["canvas_id"].as_str().unwrap_or(""), "comment");
-            if r["anchor"]["kind"] == "release" { self.emit_release(r["canvas_id"].as_str().unwrap_or(""))?; }
+            if r["anchor"]["kind"] == "release" {
+                if m[1] == "resolve" && b["agent"] == true && r["state"] == "resolved" { for c in st.close_approvals(&r)? { self.emit(&c, "comment"); } }
+                self.emit_release(r["canvas_id"].as_str().unwrap_or(""))?;
+            }
             return Ok(r);
         }
         let Some(m) = route("cv", path) else { return Err(Error::NotFound(path.into())) };
@@ -1882,7 +1886,7 @@ mod claim_tests {
         d.since = Instant::now().checked_sub(Duration::from_secs(61)).unwrap_or(d.since);
         assert!(d.count(true).is_none());
         let mut say = |name: Value| { let mut b = json!({"author": name, "text": "x"}); d.sign(&mut b); b["author"].clone() };
-        assert_eq!([say(json!("Você")), say(json!("Ana")), say(json!("Victor")), say(json!("You")), say(json!(null))], [json!("Você"), json!("Ana"), json!("Ana"), json!("Ana"), json!("Ana")]);
+        assert_eq!([say(json!("Você")), say(json!("Ana")), say(json!("Rui")), say(json!("You")), say(json!(null))], [json!("Você"), json!("Ana"), json!("Ana"), json!("Ana"), json!("Ana")]);
     }
 
     #[test]
@@ -1973,7 +1977,7 @@ mod lan_tests {
             assert!(r.status() == 302 && (90..=100).contains(&age), "{cookie}");
             let page = ask(9, "GET", &format!("/lh/{there}/x"), Value::Null).await;
             assert_eq!((page.status().as_u16(), page.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap()), (200, "sandbox allow-scripts"));
-            for name in ["Ana", "Victor"] { assert_eq!(ask(9, "POST", &format!("/api/canvas/{cid}/comments"), json!({"text": "x", "author": name})).await.status(), 200); }
+            for name in ["Ana", "Rui"] { assert_eq!(ask(9, "POST", &format!("/api/canvas/{cid}/comments"), json!({"text": "x", "author": name})).await.status(), 200); }
             assert!(app.store.get_canvas(&cid).unwrap()["comments"].as_array().unwrap().iter().all(|c| c["author"] == "Ana"));
             for _ in 2..LAN_WRITES { ask(9, "POST", "/api/comments/0/resolve", json!({})).await; }
             let r = ask(9, "POST", &format!("/api/canvas/{cid}/comments"), json!({"text": "x"})).await;

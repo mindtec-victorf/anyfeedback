@@ -365,7 +365,8 @@ body.picking .shape.section:hover { box-shadow: 0 0 0 calc(1.5px * var(--inv, 1)
 .hint { position: fixed; left: 50%; top: 74px; transform: translateX(-50%); z-index: 55; background: var(--menu); color: var(--t1); font: 600 12.5px var(--f); padding: 8px 14px; border-radius: 99px; pointer-events: none; display: none; gap: 14px; align-items: center; }
 .hint.on { display: flex; animation: var(--m-lift); }
 .hint kbd { font: 700 11px var(--mono); color: var(--term); }
-.empty { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); translate: calc((var(--in-l, 0px) - var(--in-r, 0px)) / 2) 0; transition: translate var(--t-move) var(--ease); }
+.empty { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); translate: calc((var(--in-l, 0px) - var(--in-r, 0px)) / 2) 0; transition: translate var(--t-move) var(--ease); pointer-events: none; }
+.empty :is(a, button) { pointer-events: auto; }
 .avs { position: fixed; left: var(--in-l, 0px); right: var(--in-r, 0px); top: var(--top); height: 44px; z-index: 7; display: flex; align-items: center; gap: 10px; padding: 0 16px; background: #2a1617; border-bottom: 1px solid #ff767040; white-space: nowrap; overflow: hidden; pointer-events: none; animation: var(--m-fade); transition: left var(--t-move) var(--ease), right var(--t-move) var(--ease); }
 .avs[hidden] { display: none; }
 body:has(.avs:not([hidden])) .hint { top: calc(var(--top) + 56px); }

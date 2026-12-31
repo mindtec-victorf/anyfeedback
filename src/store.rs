@@ -49,7 +49,9 @@ CREATE TABLE IF NOT EXISTS comments (
   id INTEGER PRIMARY KEY AUTOINCREMENT, canvas_id TEXT, artboard_id TEXT, parent_id INTEGER,
   number INTEGER, anchor TEXT, text TEXT, author TEXT, files TEXT DEFAULT '[]',
   state TEXT, claimed_by TEXT, claimed_at REAL, reason TEXT, created_at REAL, seq INTEGER DEFAULT 0, meta TEXT DEFAULT '{}', delivered_at REAL);
-CREATE INDEX IF NOT EXISTS comments_canvas ON comments(canvas_id);
+CREATE INDEX IF NOT EXISTS comments_on_canvas ON comments(canvas_id);
+DROP INDEX IF EXISTS comments_canvas;
+CREATE TABLE IF NOT EXISTS comments_canvas (closed INTEGER);
 CREATE INDEX IF NOT EXISTS comments_state ON comments(canvas_id, state, parent_id, created_at);
 CREATE INDEX IF NOT EXISTS comments_claimed ON comments(claimed_at) WHERE state='claimed';
 CREATE INDEX IF NOT EXISTS comments_parent ON comments(parent_id) WHERE parent_id IS NOT NULL;
@@ -504,8 +506,9 @@ impl Store {
     /// columns of newer versions to an older database and group the canvases that have no file into one file per chat. The
     /// database is kept in WAL mode, and one in another mode is converted here; when the conversion is not possible now (another
     /// connection is using the database, or its disk has no shared memory), the database keeps its mode until a later open.
-    /// A database of an earlier FORMAT is copied beside itself before anything in it changes (see `copy_before`). Fail with `Bad`, changing nothing, when that copy
-    /// cannot be made or when the database is of a later FORMAT, which a newer version of the program wrote.
+    /// A database of an earlier FORMAT is copied beside itself before anything in it changes (see `copy_before`). Fail, changing nothing, with `Copy` when that copy
+    /// cannot be made and with `Bad` when the database is of a later FORMAT, which a newer version of the program wrote. The empty table `comments_canvas` has the name of an index every version from 2.6
+    /// to 2.11.2 creates before anything else it changes: SQLite refuses it, so those versions, which read no FORMAT, cannot open the database.
     pub fn open(path: &Path) -> Result<Store> {
         if let Some(p) = path.parent() { std::fs::create_dir_all(p)?; }
         let mut st = Store { path: path.to_path_buf(), wal: false, flows: Mutex::new(HashMap::new()), turns: Mutex::default(), reader: Mutex::new(None), files: Mutex::new(None), heard: Mutex::new(HashMap::new()), troubles: Mutex::new(HashMap::new()), arrivals: Mutex::new(HashMap::new()) };
@@ -652,26 +655,49 @@ impl Store {
     }
 
     /// Copy the database, with what its write-ahead log holds, to `<database>.bak-format-<format>` beside it, replacing an earlier copy of that name only once the new one is whole. One process copies at a
-    /// time, under the lock `<database>.format.lock`, and one that waited for another copies nothing. Fail with `Bad` when the copy cannot be made, as when the disk is full.
+    /// time, under the lock `<database>.format.lock`, and one that waited for another copies nothing. The copy reaches the disk
+    /// every `STEP` pages, so the time of `<database>.bak-format.part` tells whether it still moves (see `crate::cli::copying`). Fail with `Copy` when it cannot be made; a disk with no room for it is
+    /// told before the first page where the system reserves the room of a file (Windows).
     fn copy_before(&self) -> Result<()> {
         let beside = |end: &str| { let mut p = self.path.clone().into_os_string(); p.push(end); PathBuf::from(p) };
         let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(beside(".format.lock"))?;
         lock.lock()?;
         let Some(v) = self.format()?.filter(|v| *v < FORMAT) else { return Ok(()) };
         let (part, out) = (beside(".bak-format.part"), beside(&format!(".bak-format-{v}")));
-        let copy = || -> Result<()> {
+        const STEP: i32 = 16384;
+        let mut db = self.db()?;
+        let from = db.transaction()?;
+        let size: i64 = from.query_row("SELECT page_count*page_size FROM pragma_page_count, pragma_page_size", [], |r| r.get(0))?;
+        let mut full = false;
+        let mut copy = || -> Result<()> {
             let _ = std::fs::remove_file(&part);
-            let (from, mut to) = (self.db()?, Connection::open(&part)?);
+            let file = std::fs::File::create(&part)?;
+            let room = file.set_len(size as u64).and_then(|()| file.set_len(0));
+            full = room.as_ref().is_err_and(|e| e.kind() == std::io::ErrorKind::StorageFull);
+            room?;
+            let mut to = Connection::open(&part)?;
             to.execute_batch("PRAGMA synchronous=OFF")?;
-            let done = rusqlite::backup::Backup::new(&from, &mut to)?.step(-1)?;
-            if done != rusqlite::backup::StepResult::Done { return Err(Error::Internal("the database is in use".into())); }
+            {
+                let pages = rusqlite::backup::Backup::new(&from, &mut to)?;
+                loop {
+                    let step = pages.step(STEP).inspect_err(|e| full = e.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull))?;
+                    file.sync_all()?;
+                    match step {
+                        rusqlite::backup::StepResult::Done => break,
+                        rusqlite::backup::StepResult::More => {}
+                        _ => return Err(Error::Internal("the database is in use".into())),
+                    }
+                }
+            }
             to.close().map_err(|e| e.1)?;
-            std::fs::OpenOptions::new().write(true).open(&part)?.sync_all()?;
+            file.sync_all()?;
+            drop(file);
             Ok(std::fs::rename(&part, &out)?)
         };
-        copy().map_err(|e| {
+        let done = copy();
+        done.map_err(|e| {
             let _ = std::fs::remove_file(&part);
-            Error::Bad(format!("the database must be copied to {} before this version changes it, and the copy failed: {e}. Nothing was changed; it needs as much free space as {}", out.display(), self.path.display()))
+            Error::Copy { needs: full.then_some(size as u64), to: out.clone(), why: e.to_string() }
         })
     }
 
@@ -2704,6 +2730,27 @@ impl Store {
         self.comment(comment_id)
     }
 
+    /// Resolve the approvals still open in the inbox for each artboard that the release `release` (a comment as `comment` returns it)
+    /// covers and that may be delivered (see `require_delivery`), and return the ids of the canvases that changed. An approval with a
+    /// reply on it stays open, and so does the one of an artboard rejected, held or without proof. The approval itself never changes.
+    pub fn close_approvals(&self, release: &Value) -> Result<Vec<String>> {
+        let one = [json!({"canvas_id": release["canvas_id"], "artboards": release["anchor"]["artboards"]})];
+        let mut changed = Vec::new();
+        for page in release["anchor"]["pages"].as_array().map_or(&one[..], Vec::as_slice) {
+            let cid = page["canvas_id"].as_str().unwrap_or("");
+            let mut closed = 0;
+            for id in page["artboards"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                let open = self.all("SELECT id FROM comments WHERE canvas_id=?1 AND artboard_id=?2 AND parent_id IS NULL AND state='open' AND json_valid(anchor) \
+                                     AND json_extract(anchor, '$.kind')='verdict' AND json_extract(anchor, '$.verdict')='approved' \
+                                     AND NOT EXISTS (SELECT 1 FROM comments r WHERE r.parent_id=comments.id)", params![cid, id])?;
+                if open.is_empty() || !self.ref_of(cid, id).is_ok_and(|a| self.require_delivery(Some(&a), id).is_ok()) { continue; }
+                for c in &open { closed += self.write("UPDATE comments SET state='resolved' WHERE id=? AND state='open'", params![c["id"].as_i64()])?.0; }
+            }
+            if closed > 0 { changed.push(cid.to_string()); }
+        }
+        Ok(changed)
+    }
+
     /// Delete the top-level comment `comment_id` with all its replies and return {id, canvas_id}; fail with `NotFound` when there
     /// is no such comment and `Bad` when `comment_id` is a reply.
     pub fn delete(&self, comment_id: i64) -> Result<Value> {
@@ -2720,8 +2767,9 @@ impl Store {
         Ok(json!({"id": comment_id, "canvas_id": c["canvas_id"]}))
     }
 
-    /// Mark comment `comment_id` as failed with `reason` and return it.
+    /// Mark comment `comment_id` as failed with `reason` and return it; fail, changing nothing, when the person sent an answer the agent did not receive (see `caught_up`).
     pub fn fail(&self, comment_id: i64, reason: &str) -> Result<Value> {
+        self.caught_up(comment_id)?;
         self.write("UPDATE comments SET state='failed', reason=? WHERE id=?", params![reason, comment_id])?;
         self.comment(comment_id)
     }
@@ -4636,6 +4684,39 @@ mod tests {
     }
 
     #[test]
+    fn a_finished_release_takes_the_approvals_it_delivered_out_of_the_inbox() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-closed-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("anyfeedback.db")).unwrap();
+        let cid = st.open_app("Orders", "", Vec::new(), "chat", "lbl", "", true).unwrap()["id"].as_str().unwrap().to_string();
+        let names = ["done", "held", "unproved", "refused", "asked", "outside"];
+        for l in names { st.publish(&cid, l, Some("<h1>x</h1>"), None, None, None, None, None, None).unwrap(); }
+        let verdict = |id: &str, v: &str| st.add_comment(&cid, Some(id), &json!({"kind": "verdict", "verdict": v}), v, "Ana", false, &json!({})).unwrap()["id"].as_i64().unwrap();
+        for l in names {
+            let c = verdict(l, "approved");
+            let art = st.ref_of(&cid, l).unwrap();
+            if l != "unproved" { st.record_verify(&art, &json!({"ok": true, "at": "1", "approved_version": st.rev_now(&cid, l).unwrap()})).unwrap(); }
+            if l == "asked" { st.reply(c, "Which menu?", &[]).unwrap(); }
+        }
+        st.record_check(&st.ref_of(&cid, "held").unwrap(), &json!({"at": "2", "error": "refused"})).unwrap();
+        verdict("refused", "rejected");
+        let waiting = || {
+            let mut l: Vec<String> = st.inbox("chat", 0).unwrap().iter().map(|i| i["artboard_id"].as_str().unwrap().to_string()).collect();
+            l.sort();
+            l
+        };
+        let kept = || (st.all("SELECT * FROM approvals ORDER BY artboard_id", params![]).unwrap(), names.map(|l| st.approved(&st.ref_of(&cid, l).unwrap()).unwrap()));
+        let (all, before) = (waiting(), kept());
+        assert_eq!(all, ["asked", "done", "held", "outside", "refused", "unproved"]);
+        let pages = json!({"canvas_id": cid, "anchor": {"kind": "release", "pages": [{"canvas_id": cid, "artboards": ["done", "held", "unproved", "refused", "asked", "gone"]}]}});
+        assert_eq!(st.close_approvals(&pages).unwrap(), [cid.clone()]);
+        assert_eq!(waiting(), ["asked", "held", "outside", "refused", "unproved"]);
+        assert_eq!(kept(), before);
+        assert!(st.close_approvals(&pages).unwrap().is_empty());
+        assert_eq!(st.close_approvals(&json!({"canvas_id": cid, "anchor": {"kind": "release", "artboards": ["outside"]}})).unwrap(), [cid.clone()]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_pin_or_an_artboard_is_delivered_only_with_a_passing_verify_or_an_accepted_divergence() {
         let dir = std::env::temp_dir().join(format!("anyfeedback-proof-{}", rand::random::<u64>()));
         let st = Store::open(&dir.join("a.db")).unwrap();
@@ -4759,6 +4840,10 @@ mod tests {
         assert!(version(&path) == FORMAT && names().is_empty(), "a new database has nothing to copy");
         Connection::open(&path).unwrap().execute_batch("DROP TABLE imported; DROP TRIGGER imported_over; PRAGMA user_version=0").unwrap();
         assert!(Store::open_ready(&path).is_err() && version(&path) == 0 && names().is_empty());
+        let part = dir.join("a.db.bak-format.part");
+        std::fs::create_dir(&part).unwrap();
+        assert!(matches!(Store::open(&path), Err(Error::Copy { needs: None, .. })) && version(&path) == 0);
+        std::fs::remove_dir(&part).unwrap();
         assert_eq!(Store::open(&path).unwrap().get_canvas(&cid).unwrap()["title"], "Orders");
         assert_eq!((version(&path), names()), (FORMAT, vec!["a.db.bak-format-0".to_string(), "a.db.format.lock".to_string()]));
         let copy = dir.join("a.db.bak-format-0");
@@ -4771,6 +4856,34 @@ mod tests {
         let why = Store::open(&path).err().unwrap().to_string();
         assert!(why.contains("newer AnyFeedback") && why.contains("nothing was changed"), "{why}");
         assert!(Connection::open(&path).unwrap().prepare("SELECT 1 FROM imported").is_err());
+    }
+
+    #[test]
+    fn a_version_that_reads_no_format_cannot_open_the_database() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-closed-{}", rand::random::<u64>()));
+        let path = dir.join("a.db");
+        let older = "CREATE INDEX IF NOT EXISTS comments_canvas ON comments(canvas_id)";
+        let shut = || { let c = Connection::open(&path).unwrap(); (c.execute_batch(older).is_err_and(|e| e.to_string().contains("comments_canvas")), c.query_row("SELECT COUNT(*) FROM pragma_index_info('comments_on_canvas')", [], |r| r.get::<_, i64>(0)).unwrap()) };
+        let cid = Store::open(&path).unwrap().create_canvas("Orders", "chat", "", "", false).unwrap()["id"].as_str().unwrap().to_string();
+        assert_eq!(shut(), (true, 1), "a new database");
+        for format in [0, FORMAT] {
+            Connection::open(&path).unwrap().execute_batch(&format!("DROP TABLE comments_canvas; DROP INDEX comments_on_canvas; {older}; PRAGMA user_version={format}")).unwrap();
+            assert_eq!(Store::open(&path).unwrap().get_canvas(&cid).unwrap()["title"], "Orders");
+            assert_eq!(shut(), (true, 1), "a database of format {format}");
+        }
+    }
+
+    #[test]
+    fn an_answer_the_agent_did_not_read_stops_it_from_failing_the_comment() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-failheard-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let cid = st.create_canvas("t", "chat", "", "", false).unwrap()["id"].as_str().unwrap().to_string();
+        let id = st.add_comment(&cid, None, &json!({"kind": "canvas"}), "blue", "Ana", false, &json!({})).unwrap()["id"].as_i64().unwrap();
+        st.claim(id, "chat").unwrap();
+        st.answer(id, "green", "Ana", false).unwrap();
+        assert!(matches!(st.fail(id, "no blue"), Err(Error::Conflict(m)) if m.contains("green")));
+        assert_eq!(st.comment(id).unwrap()["state"], "open");
+        assert_eq!(st.fail(id, "no green").unwrap()["state"], "failed");
     }
 
     #[test]

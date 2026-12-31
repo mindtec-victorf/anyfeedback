@@ -30,6 +30,10 @@
 - **With no agent connected, the canvas says so** and gives the message to send to one. Comment, approve and reject work from the keyboard.
 - **Deleting for good takes everything:** attachments, pictures and records.
 - **`find-secrets`** lists passwords and keys that older versions kept in the recorded steps of a page. It only reads.
+- **Publishing over a screen of a flow keeps the page it had,** as a loose artboard already did, up to 20 for each screen.
+- **Every new canvas is born in the one format,** with a flow.
+- **A check of a flow counts its cards, wires and steps,** and names each card that cuts its text.
+- **The first opening says what it is doing:** the window tells that it is preparing the files, waits for the copy to end, and says what is missing when it fails.
 - There is no macOS version yet, and the installer no longer looks for one.
 
 ## 2.11.2
