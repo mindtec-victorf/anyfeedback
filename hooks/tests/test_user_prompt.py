@@ -2,13 +2,9 @@ import json
 import os
 import socket
 import subprocess
-import sys
 import urllib.request
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-HOOK = ROOT / "hooks" / "user_prompt.py"
-CLI = ROOT / "skills" / "anyfeedback" / "scripts" / "anyfeedback.py"
+BIN = os.environ.get("ANYFEEDBACK_BIN") or "ANYFEEDBACK_BIN is not set"
 
 
 def _env(tmp_path):
@@ -20,14 +16,11 @@ def _env(tmp_path):
 
 
 def _cli(env, *args):
-    cmd = [os.environ["ANYFEEDBACK_BIN"]] if os.environ.get("ANYFEEDBACK_BIN") else [sys.executable, str(CLI)]
-    return json.loads(subprocess.run(cmd + list(args), env=env, capture_output=True, text=True, timeout=60).stdout)
+    return json.loads(subprocess.run([BIN, *args], env=env, capture_output=True, text=True, timeout=60).stdout)
 
 
 def _hook(env, stdin):
-    bin_ = os.environ.get("ANYFEEDBACK_BIN")
-    cmd = [bin_, "hook-user-prompt"] if bin_ else [sys.executable, str(HOOK)]
-    return subprocess.run(cmd, input=stdin, env=env, capture_output=True, text=True, timeout=15)
+    return subprocess.run([BIN, "hook-user-prompt"], input=stdin, env=env, capture_output=True, text=True, timeout=15)
 
 
 def test_prompt_brings_new_comments_once(tmp_path):
@@ -37,6 +30,9 @@ def test_prompt_brings_new_comments_once(tmp_path):
         base = c["url"].split("/c/")[0]
         body = json.dumps({"artboard_id": None, "anchor": {"kind": "release", "artboards": []}, "text": "Ship it", "author": "V"}).encode()
         urllib.request.urlopen(urllib.request.Request(f"{base}/api/canvas/{c['id']}/comments", body, {"Content-Type": "application/json"}), timeout=5).read()
+        r = subprocess.run([BIN, "hook-session-start"], input=json.dumps({"session_id": "s1", "source": "resume"}), env=env, capture_output=True, text=True, timeout=10)
+        ctx = json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"]
+        assert "1 pending comment(s)" in ctx and f"/c/{c['id']}" in ctx
         r = _hook(env, json.dumps({"session_id": "s1", "prompt": "hi"}))
         out = json.loads(r.stdout)["hookSpecificOutput"]
         assert out["hookEventName"] == "UserPromptSubmit"

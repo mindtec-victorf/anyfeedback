@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, SocketAddr};
 use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, Notify};
 
 pub const MAX_BODY: usize = 22 * 1024 * 1024;
@@ -23,7 +23,7 @@ pub const DEFAULT_PORT: u16 = 4780;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const PRESENCE_TTL: f64 = 30.0;
 const VIEW_H: f64 = 900.0;
-const EMBED: &str = "frame-ancestors 'self' http://127.0.0.1:* http://localhost:*";
+const EMBED: &str = "'self' http://127.0.0.1:* http://localhost:*";
 const QUOTE: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC.remove(b'-').remove(b'.').remove(b'_').remove(b'~').remove(b'/');
 const AGENT_COLORS: [&str; 8] = ["#7c5cff", "#ff7a1a", "#ff4d8d", "#12b5cb", "#2f7bf5", "#e5484d", "#f2b705", "#0bb37a"];
 
@@ -71,8 +71,37 @@ impl Drop for ViewGuard {
 struct Lan {
     key: String,
     port: u16,
-    allowed: HashSet<IpAddr>,
+    until: f64,
+    allowed: HashMap<IpAddr, Device>,
+    sites: HashSet<u16>,
     task: tokio::task::JoinHandle<()>,
+}
+
+struct Device { name: String, since: Instant, reads: u32, writes: u32 }
+
+const LAN_TTL: f64 = 8.0 * 3600.0;
+const LAN_READS: u32 = 3000;
+const LAN_WRITES: u32 = 60;
+
+impl Device {
+    /// Return a device that asked for nothing yet.
+    fn new() -> Device { Device { name: String::new(), since: Instant::now(), reads: 0, writes: 0 } }
+
+    /// Count one more request, a write or a read, and return the seconds to wait when it is over the limit of the minute, or None when it may go on.
+    fn count(&mut self, write: bool) -> Option<u64> {
+        if self.since.elapsed() >= Duration::from_secs(60) { (self.since, self.reads, self.writes) = (Instant::now(), 0, 0); }
+        let (n, most) = if write { (&mut self.writes, LAN_WRITES) } else { (&mut self.reads, LAN_READS) };
+        *n = n.saturating_add(1);
+        (*n > most).then(|| 60u64.saturating_sub(self.since.elapsed().as_secs()).max(1))
+    }
+
+    /// Put in the write body `b` the name of this device: the first one it wrote with, which it keeps while the access is on; until then, and while the page
+    /// sends the name of a person who gave none ("You" or "Você"), the body keeps what it has.
+    fn sign(&mut self, b: &mut Value) {
+        let given = b["author"].as_str().unwrap_or("").trim().to_string();
+        if self.name.is_empty() && !["", "You", "Você"].contains(&given.as_str()) { self.name = given; }
+        if !self.name.is_empty() && b.is_object() { b["author"] = json!(self.name); }
+    }
 }
 
 type Resp = Response<Body>;
@@ -204,25 +233,46 @@ fn unchanged(r: Resp, seen: Option<&HeaderValue>) -> Resp {
 
 /// Build a JSON response with status `code`.
 fn js(code: u16, v: &Value) -> Resp {
-    send(code, v.to_string(), "application/json; charset=utf-8", None)
+    typed(send(code, v.to_string(), "application/json; charset=utf-8", None))
 }
 
 /// Build the JSON error response of `e`: 404, 400, 409, 413 or 500 with {"error": message}, and 413 with
 /// {"error": message, "limit": {kind, max, value}} for a `Limit`.
 fn fail(e: Error) -> Resp {
-    let code = match e { Error::NotFound(_) => 404, Error::Bad(_) => 400, Error::Conflict(_) => 409, Error::TooLarge | Error::Limit { .. } => 413, Error::Internal(_) => 500 };
+    let code = match e { Error::NotFound(_) => 404, Error::Bad(_) => 400, Error::Conflict(_) => 409, Error::TooLarge | Error::Limit { .. } => 413, Error::Internal(_) | Error::Copy { .. } => 500 };
     let mut v = json!({"error": e.to_string()});
     if matches!(e, Error::Limit { .. }) { v["limit"] = e.limit(); }
     js(code, &v)
 }
 
-/// Serve the embedded asset `name` as a revalidated file (see `reusable`) with content type `ctype` and the optional
-/// Content-Security-Policy `csp`, or 404.
-fn asset(name: &str, ctype: &str, csp: Option<&str>) -> Resp {
+/// Serve the embedded asset `name` as a revalidated file (see `reusable`) with content type `ctype`, which the browser never guesses again, or 404.
+fn asset(name: &str, ctype: &str) -> Resp {
     match Assets::get(name) {
-        Some(f) => reusable(f.data.into_owned(), ctype, csp),
+        Some(f) => typed(reusable(f.data.into_owned(), ctype, None)),
         None => js(404, &json!({"error": "not found"})),
     }
+}
+
+/// Serve the embedded page `name` as `asset` does, with the policy of `page_policy`, `ancestors` being the origins that may frame it.
+fn page(name: &str, ancestors: &str) -> Resp {
+    let mut r = asset(name, "text/html; charset=utf-8");
+    if let Some(p) = Assets::get(name).and_then(|f| HeaderValue::from_str(&page_policy(&String::from_utf8_lossy(&f.data), ancestors)).ok()) { r.headers_mut().insert(header::CONTENT_SECURITY_POLICY, p); }
+    r
+}
+
+/// Return `r` with the header that keeps the browser to its content type.
+fn typed(mut r: Resp) -> Resp {
+    r.headers_mut().insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    r
+}
+
+/// Return the Content-Security-Policy of the page `html` of this server, framed only by `ancestors`: it runs the scripts of this server and the ones written in it, each by the hash of its text as the
+/// browser reads it, and no other; it loads and calls only this server, plus the Google font its style sheet names. An artboard comes in a frame with a policy of its own, so this one does not reach it.
+fn page_policy(html: &str, ancestors: &str) -> String {
+    static OWN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)<script>(.*?)</script>").unwrap());
+    let own: String = OWN.captures_iter(&html.replace("\r\n", "\n")).map(|c| format!(" 'sha256-{}'", base64::engine::general_purpose::STANDARD.encode(Sha256::digest(&c[1])))).collect();
+    format!("default-src 'self'; script-src 'self'{own}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; \
+             object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors {ancestors}")
 }
 
 /// Return the text at `key` of the request body `b`, "" when it is missing or null; other values become their JSON text.
@@ -278,7 +328,7 @@ static RE: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
      ("folder", r"^/api/folders/([a-z0-9]+)/(rename|delete)$"), ("freview", r"^/api/folders/([a-z0-9]+)/review$"),
      ("page", r"^/c/([a-z0-9]+)$"), ("art", r"^/a/([a-z0-9]+)$"), ("artv", r"^/a/([a-z0-9]+)/v/(\d{1,9})$"), ("blob", r"^/b/([0-9a-f]{64})$"), ("flowfile", r"^/f/([a-z0-9]+)/(.+)$"), ("canvas", r"^/api/canvas/([a-z0-9]+)$"),
      ("cv", r"^/api/canvas/([a-z0-9]+)/([a-z]+)$"), ("abstate", r"^/api/artboards/([a-z0-9]+)/(state|delete)$"), ("comment", r"^/api/comments/(\d+)$"),
-     ("cverb", r"^/api/comments/(\d+)/(answer|claim|reply|resolve|fail|delete|step|reopen|state|stop|order)$"), ("brief", r"^/api/(files|canvas|artboards)/([a-z0-9]+)/brief$"), ("sbrief", r"^/api/canvas/([a-z0-9]+)/artboards/([a-z0-9][a-z0-9-]{0,62})/brief$"),
+     ("cverb", r"^/api/comments/(\d+)/(answer|claim|hear|reply|resolve|fail|delete|step|reopen|state|stop|order)$"), ("brief", r"^/api/(files|canvas|artboards)/([a-z0-9]+)/brief$"), ("sbrief", r"^/api/canvas/([a-z0-9]+)/artboards/([a-z0-9][a-z0-9-]{0,62})/brief$"),
      ("cart", r"^/api/canvas/([a-z0-9]+)/artboards/([a-z0-9][a-z0-9-]{0,62})/(state|verify|check|delete)$"),
      ("dup", r"^/api/canvas/([a-z0-9]+)/duplicate$"),
      ("verify", r"^/api/artboards/([a-z0-9]+)/verify$"), ("source", r"^/api/artboards/([a-z0-9]+)/source$")]
@@ -493,6 +543,7 @@ impl App {
                     let body = t.replacen(&old, &new, 1);
                     (p, body)
                 };
+                flow::grows(&dir, &target, body.len() as u64)?;
                 shelf::write(&target, body.as_bytes())?;
                 json!(target.strip_prefix(&dir).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_else(|_| target.to_string_lossy().into_owned()))
             }
@@ -603,17 +654,17 @@ impl App {
     /// the page `src` in a `w`×`h` viewport, newer than the sequence number `since`, with that number in `x-seq`, or 204 when
     /// none came; with `gpu=1` Chrome draws it on the GPU, see `crate::shot::cast`).
     fn get(&self, path: &str, q: &str) -> Result<Resp> {
-        let page = Some("frame-ancestors 'none'");
-        if path == "/" { return Ok(asset("home.html", "text/html; charset=utf-8", Some("frame-ancestors 'self'"))); }
-        if path == "/app" { return Ok(asset("app.html", "text/html; charset=utf-8", page)); }
+        if path == "/" { return Ok(page("home.html", "'self'")); }
+        if path == "/app" { return Ok(page("app.html", "'none'")); }
         if path == "/api/files" && param(q, "places") == "1" { return Ok(js(200, &self.store.places(&param(q, "q"))?)); }
         if path == "/api/files" { return Ok(js(200, &self.store.list_files(&param(q, "q"), param(q, "trash") == "1")?)); }
+        if path == "/api/waiting" { return Ok(js(200, &self.store.waiting()?)); }
         if path == "/api/canvases/trash" { return Ok(js(200, &self.store.trashed_canvases()?)); }
         if let Some(m) = route("brief", path) { return Ok(js(200, &self.store.brief_of(brief_kind(m[0]), m[1])?)); }
         if let Some(m) = route("sbrief", path) { return Ok(js(200, &self.store.screen_brief(m[0], m[1])?)); }
         if let Some(m) = route("cart", path).filter(|m| m[2] == "verify") {
             let art = self.store.ref_of(m[0], m[1])?;
-            return Ok(js(200, &json!({"approved": self.store.approved(&art)?, "latest": self.store.last_verify(&art)?, "proof": self.store.delivery_proof(&art)?, "builder": self.store.builder(&art)?})));
+            return Ok(js(200, &json!({"approved": self.store.approved(&art)?, "latest": self.store.last_verify(&art)?, "proof": self.store.delivery_proof(&art)?, "versions": self.store.due(&art)?, "builder": self.store.builder(&art)?, "held": self.store.held_delivery(&art)?})));
         }
         if let Some(m) = route("verify", path) { return Ok(js(200, &json!({"approved": self.store.approved(m[0])?, "latest": self.store.last_verify(m[0])?}))); }
         if let Some(m) = route("source", path) { return Ok(js(200, &json!({"source": self.store.source(m[0])?}))); }
@@ -639,20 +690,20 @@ impl App {
             r.headers_mut().insert(header::CONTENT_DISPOSITION, HeaderValue::from_str(&format!("attachment; filename=\"file.anyc\"; filename*=UTF-8''{enc}")).unwrap());
             return Ok(r);
         }
-        if route("page", path).is_some() { return Ok(asset("canvas.html", "text/html; charset=utf-8", Some(EMBED))); }
-        if path == "/bridge.js" { return Ok(asset("anyfeedback-bridge.js", "text/javascript; charset=utf-8", None)); }
-        if path == "/anycanvas.js" { return Ok(asset("anycanvas.js", "text/javascript; charset=utf-8", None)); }
-        if path == "/ui.js" { return Ok(asset("ui.js", "text/javascript; charset=utf-8", None)); }
-        if path == "/send.js" { return Ok(asset("send.js", "text/javascript; charset=utf-8", None)); }
-        if path == "/motion.js" { return Ok(asset("motion.js", "text/javascript; charset=utf-8", None)); }
-        if path == "/compare.js" { return Ok(asset("compare.js", "text/javascript; charset=utf-8", None)); }
-        if path == "/checks.js" { return Ok(asset("checks.js", "text/javascript; charset=utf-8", None)); }
-        if path == "/review.js" { return Ok(asset("review.js", "text/javascript; charset=utf-8", None)); }
-        if path == "/approval.js" { return Ok(asset("approval.js", "text/javascript; charset=utf-8", None)); }
-        if path == "/waves.js" { return Ok(asset("waves.js", "text/javascript; charset=utf-8", None)); }
-        if path == "/style.css" { return Ok(asset("style.css", "text/css; charset=utf-8", None)); }
-        if path == "/local.js" { return Ok(send(200, std::fs::read(home().join("local.js")).unwrap_or_default(), "text/javascript; charset=utf-8", None)); }
-        if path == "/api/openapi.json" { return Ok(asset("openapi.json", "application/json", None)); }
+        if route("page", path).is_some() { return Ok(page("canvas.html", EMBED)); }
+        if path == "/bridge.js" { return Ok(asset("anyfeedback-bridge.js", "text/javascript; charset=utf-8")); }
+        if path == "/anycanvas.js" { return Ok(asset("anycanvas.js", "text/javascript; charset=utf-8")); }
+        if path == "/ui.js" { return Ok(asset("ui.js", "text/javascript; charset=utf-8")); }
+        if path == "/send.js" { return Ok(asset("send.js", "text/javascript; charset=utf-8")); }
+        if path == "/motion.js" { return Ok(asset("motion.js", "text/javascript; charset=utf-8")); }
+        if path == "/compare.js" { return Ok(asset("compare.js", "text/javascript; charset=utf-8")); }
+        if path == "/checks.js" { return Ok(asset("checks.js", "text/javascript; charset=utf-8")); }
+        if path == "/review.js" { return Ok(asset("review.js", "text/javascript; charset=utf-8")); }
+        if path == "/approval.js" { return Ok(asset("approval.js", "text/javascript; charset=utf-8")); }
+        if path == "/waves.js" { return Ok(asset("waves.js", "text/javascript; charset=utf-8")); }
+        if path == "/style.css" { return Ok(asset("style.css", "text/css; charset=utf-8")); }
+        if path == "/local.js" { return Ok(typed(send(200, std::fs::read(home().join("local.js")).unwrap_or_default(), "text/javascript; charset=utf-8", None))); }
+        if path == "/api/openapi.json" { return Ok(asset("openapi.json", "application/json")); }
         if !param(q, "kept").is_empty() && (path.starts_with("/a/") || path.starts_with("/f/")) {
             let html = self.left(&format!("{path}?kept={}", param(q, "kept")))?;
             return Ok(send(200, html, "text/html; charset=utf-8", Some("sandbox allow-scripts")));
@@ -685,7 +736,7 @@ impl App {
             let mime = mime_guess::from_path(&p).first_or_octet_stream().to_string();
             let ctype = if mime.starts_with("text/") { format!("{mime}; charset=utf-8") } else { mime.clone() };
             let view_h = param(q, "vh").parse::<f64>().ok().filter(|h| h.is_finite() && *h >= 0.0).unwrap_or(VIEW_H);
-            let body = if mime == "text/css" { sheet(&shelf::text(&p)?, view_h).into_bytes() } else { shelf::read(&p)? };
+            let body = if mime == "text/css" { sheet(&shelf::text(&p)?, view_h).into_bytes() } else { flow::clean(&p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), shelf::read(&p)?)? };
             let mut r = reusable(body, &ctype, Some(if mime == "image/svg+xml" { "sandbox" } else { "sandbox allow-scripts" }));
             if mime.starts_with("font/") || mime.starts_with("application/font-") { r.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*")); }
             return Ok(r);
@@ -797,6 +848,7 @@ impl App {
             return Ok(out);
         }
         if let Some(m) = route("dup", path) {
+            st.not_in_trash(m[0])?;
             let out = st.duplicate_artboard(m[0], &need(b, "artboard_id")?, b.get("x").and_then(Value::as_f64), b.get("y").and_then(Value::as_f64))?;
             self.emit(m[0], "artboard");
             return Ok(out);
@@ -825,7 +877,8 @@ impl App {
         if let Some(m) = route("source", path) { return st.set_source(m[0], b); }
         if path == "/api/kept" {
             let (src, html) = (need(b, "src")?, need(b, "html")?);
-            if !(src.starts_with("/a/") || src.starts_with("/f/")) || src.contains('?') { return Err(Error::Bad("src must be a page of this server (/a/... or /f/...)".into())); }
+            crate::shot::page_src(&src)?;
+            if src.contains('?') || src.starts_with("/a/check/") { return Err(Error::Bad("src must be a page of this server (/a/... or /f/...)".into())); }
             if html.len() > MAX_KEPT { return Err(Error::TooLarge); }
             let at = format!("{src}?kept={:016x}", rand::random::<u64>());
             let mut kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
@@ -840,11 +893,11 @@ impl App {
             return Ok(json!({"ok": true}));
         }
         if path == "/api/canvas" || path == "/api/flows" {
-            let twin = if b["once"] == true { st.twin(&text(b, "title"), &text(b, "chat_id"), &text(b, "file"), path == "/api/flows")? } else { None };
+            let twin = if b["once"] == true { st.twin(&text(b, "title"), &text(b, "chat_id"), &text(b, "file"), true)? } else { None };
             let mut r = if let Some(t) = twin {
                 t
             } else if path == "/api/canvas" {
-                st.create_canvas(&need(b, "title")?, &need(b, "chat_id")?, &text(b, "chat_label"), &text(b, "file"), b.get("new_file") == Some(&Value::Bool(true)))?
+                st.open_app(&need(b, "title")?, "", Vec::new(), &need(b, "chat_id")?, &text(b, "chat_label"), &text(b, "file"), b.get("new_file") == Some(&Value::Bool(true)))?
             } else if b.get("dir").is_some() {
                 st.open_flow(&need(b, "dir")?, &need(b, "chat_id")?, &text(b, "chat_label"), &text(b, "file"), b.get("new_file") == Some(&Value::Bool(true)))?
             } else {
@@ -890,11 +943,14 @@ impl App {
         if let Some(m) = route("cverb", path) {
             let cid: i64 = m[0].parse().map_err(|_| Error::NotFound(m[0].into()))?;
             let imgs = Store::images(b.get("images").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]))?;
+            if m[1] == "resolve" && b["agent"] == true { st.caught_up(cid)?; }
+            if m[1] == "answer" || m[1] == "reopen" { st.not_in_trash(st.comment(cid)?["canvas_id"].as_str().unwrap_or(""))?; }
             let mut r = match m[1] {
-                "answer" => st.answer_with(cid, &need(b, "text")?, &cut(&text(b, "author"), 80), b.get("held").is_some_and(|v| v.as_bool() == Some(true)), &imgs, some(b, "key").as_deref())?,
+                "answer" => st.answer_with(cid, &need(b, "text")?, &cut(&text(b, "author"), 80), b["held"] == true || (b["lan"] == true && st.comment(cid)?["state"] == "held"), &imgs, some(b, "key").as_deref())?,
                 "claim" => st.claim(cid, &text(b, "chat_id"))?,
                 "step" => st.set_step(cid, &text(b, "text"))?,
                 "reply" => st.reply(cid, &need(b, "text")?, b.get("files").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]))?,
+                "hear" => st.caught_up(cid)?,
                 "resolve" => st.resolve(cid, b.get("answered").is_some_and(|v| v.as_bool().unwrap_or(false) || v.as_i64().unwrap_or(0) != 0))?,
                 "delete" => st.delete(cid)?,
                 "stop" => st.stop(cid)?,
@@ -913,11 +969,15 @@ impl App {
                 r = st.comment(rid)?;
             }
             self.emit(r["canvas_id"].as_str().unwrap_or(""), "comment");
-            if r["anchor"]["kind"] == "release" { self.emit_release(r["canvas_id"].as_str().unwrap_or(""))?; }
+            if r["anchor"]["kind"] == "release" {
+                if m[1] == "resolve" && b["agent"] == true && r["state"] == "resolved" { for c in st.close_approvals(&r)? { self.emit(&c, "comment"); } }
+                self.emit_release(r["canvas_id"].as_str().unwrap_or(""))?;
+            }
             return Ok(r);
         }
         let Some(m) = route("cv", path) else { return Err(Error::NotFound(path.into())) };
         let (id, verb) = (m[0], m[1]);
+        if ["artboards", "patch", "parts", "files", "pins", "capture", "shapes", "comments", "ask", "diverge", "handover"].contains(&verb) { st.not_in_trash(id)?; }
         if verb == "patch" { return self.patch_node(id, b); }
         if verb == "parts" { return self.change_part(id, b); }
         let (r, ev) = match verb {
@@ -1079,7 +1139,7 @@ impl App {
 
 /// Answer one request on the computer itself (127.0.0.1 or localhost on the server port), local network access included:
 /// GET `/api/lan?path=<path>` tells whether the local network access is on and, when it is, the address of `<path>` for other
-/// devices, with its key, and that address as an SVG QR code; POST `/api/lan` `{"on": bool}` turns it on with a new key or off.
+/// devices, with its key, and that address as an SVG QR code; POST `/api/lan` `{"on": bool}`, from a page of this server (see `refused`), turns it on with a new key or off.
 /// `/api/app` goes to `in_app`, and every other request to `serve`.
 async fn handle(State(app): State<Arc<App>>, req: Request) -> Resp {
     let nets = [format!("127.0.0.1:{}", app.port), format!("localhost:{}", app.port)];
@@ -1090,6 +1150,7 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Resp {
             return js(200, &lan_info(&app, &param(&q, "path")));
         }
         if req.method() == Method::POST {
+            if let Some(no) = refused(req.headers(), &nets) { return no; }
             let on = to_bytes(req.into_body(), 1024).await.ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).is_some_and(|v| v["on"] == true);
             let r = if on { lan_start(&app, None).await } else { lan_stop(&app); Ok(()) };
             return match r { Ok(()) => js(200, &lan_info(&app, "/")), Err(e) => fail(e) };
@@ -1104,7 +1165,7 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Resp {
     if req.uri().path() == "/mcp" && req.method() == Method::POST && nets.iter().any(|n| n == host) { return mcp(req, &nets).await; }
     if req.uri().path() == "/api/config" && req.method() == Method::POST && nets.iter().any(|n| n == host) { return set_config(app, req, &nets).await; }
     if req.uri().path() == "/api/app" { return in_app(app, req, &nets).await; }
-    serve(app, req, &nets).await
+    serve(app, req, &nets, None).await
 }
 
 /// Answer one MCP message over HTTP (`POST /mcp`, JSON-RPC in the body, as `crate::mcp::answer` does over stdio): 403 for a
@@ -1176,10 +1237,19 @@ fn origin_ok(o: &str, nets: &[String]) -> bool {
     nets.iter().any(|n| n == net) || std::env::var("ANYFEEDBACK_ORIGINS").unwrap_or_default().split(',').any(|x| !x.trim().is_empty() && x.trim() == o)
 }
 
-/// Answer one request whose Host must be one of `nets`: 403 for another Host, 403 for a write from an origin `origin_ok`
-/// refuses (including the opaque "null"), 415 for a non-JSON write, then the live event stream, the inbox long-poll, any other GET or a POST;
+/// Return whether a GET with `headers` may come from a page of this server or from no page at all, and not from one of another site, an artboard included: its Origin
+/// is one `origin_ok` accepts, or, without one, the browser does not call it cross-site or same-site and its Referer, when it has one, is one of `nets`.
+fn own_request(headers: &axum::http::HeaderMap, nets: &[String]) -> bool {
+    let of = |k: &str| headers.get(k).map(|v| v.to_str().unwrap_or("").to_string());
+    if let Some(o) = of("origin") { return origin_ok(&o, nets); }
+    !of("sec-fetch-site").is_some_and(|s| s == "cross-site" || s == "same-site")
+        && of("referer").is_none_or(|r| r.split_once("://").is_some_and(|(_, r)| nets.iter().any(|n| r.split(['/', '?', '#']).next() == Some(n.as_str()))))
+}
+
+/// Answer one request whose Host must be one of `nets`, sent by the device `lan` of the local network or, with None, by this computer: 403 for another Host, 403 for a write from an origin `origin_ok`
+/// refuses (including the opaque "null") and for a picture asked by a page of another site (see `own_request`), 415 for a non-JSON write, then the live event stream, the inbox long-poll, any other GET or a POST;
 /// other methods get 404.
-async fn serve(app: Arc<App>, req: Request, nets: &[String]) -> Resp {
+async fn serve(app: Arc<App>, req: Request, nets: &[String], lan: Option<IpAddr>) -> Resp {
     let (parts, body) = req.into_parts();
     let (path, q) = (parts.uri.path().to_string(), parts.uri.query().unwrap_or("").to_string());
     let host = parts.headers.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("");
@@ -1198,14 +1268,20 @@ async fn serve(app: Arc<App>, req: Request, nets: &[String]) -> Resp {
             return fail(Error::TooLarge);
         }
         let raw = match to_bytes(body, limit).await { Ok(b) => b, Err(_) => return fail(Error::TooLarge) };
-        let b: Value = if raw.is_empty() { json!({}) } else {
+        let mut b: Value = if raw.is_empty() { json!({}) } else {
             match serde_json::from_slice(&raw) { Ok(v) => v, Err(e) => return fail(Error::Bad(e.to_string())) }
         };
+        if let Some(ip) = lan {
+            if !from_person(&mut b) { return js(403, &json!({"error": "not allowed from the local network"})); }
+            if let Some(d) = app.lan.lock().unwrap_or_else(|e| e.into_inner()).as_mut().and_then(|l| l.allowed.get_mut(&ip)) { d.sign(&mut b); }
+            if let (true, Some(o)) = (path.ends_with("/answer"), b.as_object_mut()) { o.insert("lan".into(), json!(true)); }
+        }
         let a = app.clone();
         return tokio::task::spawn_blocking(move || counted("POST", &path, || match a.post(&path, &b) { Ok(v) => js(200, &v), Err(e) => fail(e) }))
             .await.unwrap_or_else(|e| fail(Error::Internal(e.to_string())));
     }
     if parts.method != Method::GET { return js(404, &json!({"error": "not found"})); }
+    if ["/api/shot", "/api/render", "/api/cast"].contains(&path.as_str()) && !own_request(&parts.headers, nets) { return js(403, &json!({"error": "bad origin"})); }
     if path == "/api/inbox" { return inbox(app, &q).await; }
     if let Some(m) = route("cv", &path) {
         if m[1] == "events" { return events(app, m[0].to_string()).await; }
@@ -1294,49 +1370,88 @@ async fn inbox(app: Arc<App>, q: &str) -> Resp {
 }
 
 /// Answer one request from another device of the local network. The Host must be an IP address on the local network port.
-/// A link carrying the key (`?k=<key>`) stores the key in the `afk` cookie, admits the address of the device and redirects
-/// to the same address without the key; afterwards the cookie or the admitted address lets requests through to `serve`.
-/// Anything else gets 403, and `/api/lan` is never answered here. For an admitted device, a GET of `/lh/<port>/<path>` is
-/// forwarded to the site on that port of this computer (never the ports of this server), and screen pages (`/a/`, `/f/`) come
-/// with their addresses of sites on this computer turned into `/lh/` paths, so screens styled from `localhost` look the same.
-async fn lan_handle(State(app): State<Arc<App>>, axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<SocketAddr>, req: Request) -> Resp {
+/// The access ends by itself at its deadline (see `lan_expire`), and the key with it.
+/// A link carrying the key (`?k=<key>`) stores the key in the `afk` cookie until then, admits the address of the device and redirects
+/// to the same address without the key; afterwards the cookie or the admitted address lets the requests of `lan_allows` through
+/// to `serve`, whose writes are those of a person (see `from_person`), under the one name of the device (see `Device::sign`), a reply sending nothing the person at the computer held, and within its limit of requests, over which it gets 429 with `Retry-After`. Anything else gets 403. For an admitted device, screen
+/// pages (`/a/`, `/f/`) come with their addresses of sites on this computer turned into `/lh/` paths, so screens styled from
+/// `localhost` look the same, and a GET of `/lh/<port>/<path>` is forwarded to the site on that port of this computer only when a
+/// screen served here named it (never the ports of this server), and comes in a sandbox, so its scripts reach nothing of this server.
+async fn lan_handle(State(app): State<Arc<App>>, axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<SocketAddr>, mut req: Request) -> Resp {
     let host = req.headers().get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
     let q = req.uri().query().unwrap_or("").to_string();
     let path = req.uri().path().to_string();
     let cookie = req.headers().get(header::COOKIE).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
-    let (key, port) = {
+    lan_expire(&app);
+    let (key, port, until) = {
         let lan = app.lan.lock().unwrap_or_else(|e| e.into_inner());
-        match lan.as_ref() { Some(l) => (l.key.clone(), l.port), None => return js(404, &json!({"error": "not found"})) }
+        match lan.as_ref() { Some(l) => (l.key.clone(), l.port, l.until), None => return js(404, &json!({"error": "not found"})) }
     };
     let ip_host = host.parse::<SocketAddr>().is_ok_and(|a| a.port() == port);
-    if !ip_host || path == "/api/lan" { return js(403, &json!({"error": "bad host"})); }
-    let admit = |app: &App| { if let Some(l) = app.lan.lock().unwrap_or_else(|e| e.into_inner()).as_mut() { l.allowed.insert(peer.ip()); } };
+    if !ip_host { return js(403, &json!({"error": "bad host"})); }
+    let admit = |app: &App| { if let Some(l) = app.lan.lock().unwrap_or_else(|e| e.into_inner()).as_mut() { l.allowed.entry(peer.ip()).or_insert_with(Device::new); } };
     if param(&q, "k") == key {
         admit(&app);
         let rest: Vec<&str> = q.split('&').filter(|p| !p.starts_with("k=") && !p.is_empty()).collect();
         let to = if rest.is_empty() { path } else { format!("{path}?{}", rest.join("&")) };
         return Response::builder().status(302).header(header::LOCATION, to).header(header::CACHE_CONTROL, "no-store")
-            .header(header::SET_COOKIE, format!("afk={key}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax")).body(Body::empty()).unwrap();
+            .header(header::SET_COOKIE, format!("afk={key}; Path=/; Max-Age={}; HttpOnly; SameSite=Lax", (until - now()).max(0.0) as u64)).body(Body::empty()).unwrap();
     }
     let by_cookie = cookie.split(';').any(|c| c.trim() == format!("afk={key}"));
     if by_cookie { admit(&app); }
-    let known = app.lan.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|l| l.allowed.contains(&peer.ip()));
-    if !known {
+    let wait = app.lan.lock().unwrap_or_else(|e| e.into_inner()).as_mut().and_then(|l| l.allowed.get_mut(&peer.ip())).map(|d| d.count(req.method() != Method::GET));
+    if let Some(Some(s)) = wait {
+        let mut r = js(429, &json!({"error": format!("too many requests from this device: wait {s} s")}));
+        r.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from(s));
+        return r;
+    }
+    if wait.is_none() {
         return send(403, "<!doctype html><meta name=viewport content=\"width=device-width\"><p style=\"font:16px system-ui;padding:24px\">AnyFeedback: open the link from the QR code on the computer again.</p>", "text/html; charset=utf-8", None);
     }
     if let Some(c) = Regex::new(r"^/lh/(\d{1,5})(/.*)?$").unwrap().captures(&path) {
-        let local = c[1].parse::<u16>().ok().filter(|p| *p != app.port && *p != port);
+        let named = |p: &u16| app.lan.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|l| l.sites.contains(p));
+        let local = c[1].parse::<u16>().ok().filter(|p| *p != app.port && *p != port && named(p));
         let Some(local) = local.filter(|_| req.method() == Method::GET) else { return js(403, &json!({"error": "not allowed"})) };
         let target = format!("http://127.0.0.1:{local}{}{}", c.get(2).map_or("/", |m| m.as_str()), if q.is_empty() { String::new() } else { format!("?{q}") });
         return tokio::task::spawn_blocking(move || local_site(&target, local)).await.unwrap_or_else(|_| js(502, &json!({"error": "local site"})));
     }
-    let screen = path.starts_with("/a/") || path.starts_with("/f/");
-    let r = serve(app, req, &[host]).await;
-    if screen { localize(r).await } else { r }
+    if !lan_allows(req.method(), &path) { return js(403, &json!({"error": "not allowed from the local network"})); }
+    if !path.starts_with("/a/") && !path.starts_with("/f/") { return serve(app, req, &[host], Some(peer.ip())).await; }
+    req.headers_mut().remove(header::IF_NONE_MATCH);
+    let (r, sites) = localize(serve(app.clone(), req, &[host], Some(peer.ip())).await).await;
+    if let Some(l) = app.lan.lock().unwrap_or_else(|e| e.into_inner()).as_mut() { l.sites.extend(sites); }
+    r
+}
+
+/// Tell whether another device of the local network may ask `method` on `path`: the pages, artboards and data the canvas and the
+/// home page read, and the writes of a person who comments, replies, closes or reopens a comment, orders or stops what waits, ticks a
+/// list, picks a version, approves, rejects and releases. Nothing else passes: no publishing, deleting, importing, exporting, folder,
+/// setting or agent route.
+fn lan_allows(method: &Method, path: &str) -> bool {
+    static READ: LazyLock<Regex> = LazyLock::new(|| Regex::new(concat!(r"^/(?:|style\.css|(?:bridge|anycanvas|ui|send|motion|compare|checks|review|approval|waves|local)\.js",
+        r"|c/[a-z0-9]+|a/[a-z0-9]+(?:/v/\d+)?|b/[0-9a-f]{64}|f/[a-z0-9]+/.+",
+        r"|api/(?:files|folders|waiting|agents|config|health|shot|render|canvases/trash)|api/files/[a-z0-9]+|api/folders/[a-z0-9]+/review",
+        r"|api/canvas/[a-z0-9]+(?:/(?:events|presence|handover))?|api/(?:files|canvas|artboards)/[a-z0-9]+/brief|api/artboards/[a-z0-9]+/verify",
+        r"|api/canvas/[a-z0-9]+/artboards/[a-z0-9-]+/(?:brief|verify|check))$")).unwrap());
+    static WRITE: LazyLock<Regex> = LazyLock::new(|| Regex::new(concat!(r"^/api/(?:canvas/[a-z0-9]+/(?:comments|release|choose|approve|handover|shapes|visit)",
+        r"|comments/\d+/(?:answer|resolve|reopen|order|stop))$")).unwrap());
+    if *method == Method::GET { READ.is_match(path) } else { *method == Method::POST && WRITE.is_match(path) }
+}
+
+/// Make the write body `b`, sent by another device of the local network, that of a person: an author named as the agent becomes
+/// nameless, and `by` and the mark of an agent's question in `meta` go away. Return false when the body asks for what only the
+/// computer may do: `drop` shapes, or make a comment that stands for a release or a question.
+fn from_person(b: &mut Value) -> bool {
+    let agent = |v: &Value| v.as_str().is_some_and(|a| a.trim().eq_ignore_ascii_case("agent"));
+    if agent(&b["author"]) { b["author"] = json!(""); }
+    if let Some(o) = b.as_object_mut() { o.remove("by"); }
+    if agent(&b["meta"]["via"]) { if let Some(m) = b["meta"].as_object_mut() { m.remove("via"); } }
+    let none = |v: &Value| v.is_null() || v.as_array().is_some_and(Vec::is_empty);
+    none(&b["drop"]) && !["release", "question"].iter().any(|k| b["anchor"]["kind"] == *k)
 }
 
 /// Fetch `url` from a site running on port `local` of this computer and answer with its status, content type and body
-/// (at most 50 MB); HTML and CSS bodies are rewritten by `relink` for that port. Answer 502 when the site does not answer.
+/// (at most 50 MB), in the sandbox of the screens; HTML and CSS bodies are rewritten by `relink` for that port. Answer 502 when the site does not answer.
 fn local_site(url: &str, local: u16) -> Resp {
     let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(20)).try_proxy_from_env(false).redirects(0).build();
     let r = match agent.get(url).call() {
@@ -1352,29 +1467,33 @@ fn local_site(url: &str, local: u16) -> Resp {
     if ctype == "text/html" || ctype == "text/css" {
         body = relink(&String::from_utf8_lossy(&body), Some(local)).into_bytes();
     }
-    send(code, body, &full, None)
+    send(code, body, &full, Some("sandbox allow-scripts"))
 }
+
+static SITE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:https?:)?//(?:localhost|127\.0\.0\.1|\[::1\]):(\d{1,5})").unwrap());
 
 /// Return `text` with every address of a site on this computer (`http://localhost:<port>`, `//127.0.0.1:<port>`,
 /// `http://[::1]:<port>`) turned into `/lh/<port>`, the path the local network listener forwards to that site. With `local`,
 /// root-relative addresses in `url(...)`, `src=` and `href=` also get `/lh/<local>`, so a page or style sheet fetched from that
 /// site keeps loading its own files.
 fn relink(text: &str, local: Option<u16>) -> String {
-    static ABS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:https?:)?//(?:localhost|127\.0\.0\.1|\[::1\]):(\d{1,5})").unwrap());
     static ROOT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(url\(\s*['"]?|(?:src|href)\s*=\s*['"])/([^/])"#).unwrap());
     let text = match local { Some(p) => ROOT.replace_all(text, format!("${{1}}/lh/{p}/${{2}}").as_str()), None => text.into() };
-    ABS.replace_all(&text, "/lh/$1").into_owned()
+    SITE.replace_all(&text, "/lh/$1").into_owned()
 }
 
 /// Return the screen response `r` with its HTML or CSS body rewritten by `relink` (no port of its own), keeping its status and
-/// headers; any other response is returned unchanged, and a body over 50 MB gets a 502 instead.
-async fn localize(r: Resp) -> Resp {
+/// headers, and the ports of the sites on this computer it names; any other response is returned unchanged, and a body over 50 MB
+/// gets a 502 instead.
+async fn localize(r: Resp) -> (Resp, Vec<u16>) {
     let ctype = r.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
-    if !ctype.starts_with("text/html") && !ctype.starts_with("text/css") { return r; }
+    if !ctype.starts_with("text/html") && !ctype.starts_with("text/css") { return (r, Vec::new()); }
     let (mut parts, body) = r.into_parts();
-    let Ok(bytes) = to_bytes(body, 50 << 20).await else { return js(502, &json!({"error": "screen too large"})) };
+    let Ok(bytes) = to_bytes(body, 50 << 20).await else { return (js(502, &json!({"error": "screen too large"})), Vec::new()) };
     parts.headers.remove(header::CONTENT_LENGTH);
-    Response::from_parts(parts, Body::from(relink(&String::from_utf8_lossy(&bytes), None)))
+    let text = String::from_utf8_lossy(&bytes);
+    let sites = SITE.captures_iter(&text).filter_map(|c| c[1].parse().ok()).collect();
+    (Response::from_parts(parts, Body::from(relink(&text, None))), sites)
 }
 
 /// Return the address of this computer on the local network: the one its default route leaves from, found without sending
@@ -1385,22 +1504,23 @@ fn lan_ip() -> Option<IpAddr> {
     Some(s.local_addr().ok()?.ip())
 }
 
-/// Describe the local network access: `{"on": false}` when it is off, else `{"on": true, "port", "ip", "url", "qr"}`, where
-/// `url` opens `path` (`/` when empty) from another device with the key, and `qr` is that address as an SVG QR code.
+/// Describe the local network access: `{"on": false}` when it is off, else `{"on": true, "port", "ip", "url", "qr", "until"}`, where
+/// `until` is when it ends by itself (Unix seconds), `url` opens `path` (`/` when empty) from another device with the key, and `qr` is that address as an SVG QR code.
 fn lan_info(app: &App, path: &str) -> Value {
+    lan_expire(app);
     let lan = app.lan.lock().unwrap_or_else(|e| e.into_inner());
     let (Some(l), Some(ip)) = (lan.as_ref(), lan_ip()) else { return json!({"on": false}) };
     let path = if path.starts_with('/') { path.to_string() } else { "/".to_string() };
     let sep = if path.contains('?') { '&' } else { '?' };
     let url = format!("http://{ip}:{}{path}{sep}k={}", l.port, l.key);
     let qr = qrcode::QrCode::new(url.as_bytes()).map(|c| c.render::<qrcode::render::svg::Color>().min_dimensions(200, 200).quiet_zone(true).build()).unwrap_or_default();
-    json!({"on": true, "port": l.port, "ip": ip.to_string(), "url": url, "qr": qr})
+    json!({"on": true, "port": l.port, "ip": ip.to_string(), "url": url, "qr": qr, "until": l.until})
 }
 
 /// Turn the local network access on, replacing a running one: listen on every address of the computer (the recorded port, else
-/// 4880 and the next 20 ports, else any free one), with `key` when given or a new random key, and record `{"on": true, "key",
-/// "port"}` in `lan.json` of the state directory so a restarted server turns it on again with the same links.
-async fn lan_start(app: &Arc<App>, key: Option<String>) -> Result<()> {
+/// 4880 and the next 20 ports, else any free one), with the key and the deadline `kept` when given, or a new random key and a deadline LAN_TTL from now, and record `{"on": true, "key",
+/// "port", "until"}` in `lan.json` of the state directory so a server restarted before the deadline turns it on again with the same links, until the same time.
+async fn lan_start(app: &Arc<App>, kept: Option<(String, f64)>) -> Result<()> {
     lan_stop(app);
     let saved: Value = std::fs::read_to_string(home().join("lan.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     let first = saved["port"].as_u64().map(|p| p as u16).unwrap_or(4880);
@@ -1410,12 +1530,24 @@ async fn lan_start(app: &Arc<App>, key: Option<String>) -> Result<()> {
     }
     let listener = listener.ok_or_else(|| Error::Internal("no free port for the local network".into()))?;
     let port = listener.local_addr()?.port();
-    let key = key.unwrap_or_else(|| rand::random::<[u8; 16]>().iter().map(|b| format!("{b:02x}")).collect());
+    let (key, until) = kept.unwrap_or_else(|| (rand::random::<[u8; 16]>().iter().map(|b| format!("{b:02x}")).collect(), now() + LAN_TTL));
     let router = Router::new().fallback(lan_handle).with_state(app.clone()).into_make_service_with_connect_info::<SocketAddr>();
     let task = tokio::spawn(async move { let _ = axum::serve(listener, router).await; });
-    std::fs::write(home().join("lan.json"), json!({"on": true, "key": key, "port": port}).to_string())?;
-    *app.lan.lock().unwrap_or_else(|e| e.into_inner()) = Some(Lan { key, port, allowed: HashSet::new(), task });
+    std::fs::write(home().join("lan.json"), json!({"on": true, "key": key, "port": port, "until": until}).to_string())?;
+    *app.lan.lock().unwrap_or_else(|e| e.into_inner()) = Some(Lan { key, port, until, allowed: HashMap::new(), sites: HashSet::new(), task });
     Ok(())
+}
+
+/// Turn the local network access off when its deadline passed.
+fn lan_expire(app: &App) {
+    if app.lan.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|l| now() >= l.until) { lan_stop(app); }
+}
+
+/// Return the key and the deadline to turn the local network access on again with, from `saved`, the content of `lan.json`, at the time `now`: None when it was off, its deadline passed, is
+/// further than LAN_TTL away or was never kept.
+fn lan_kept(saved: &Value, now: f64) -> Option<(String, f64)> {
+    let until = saved["until"].as_f64().filter(|u| *u > now && *u <= now + LAN_TTL)?;
+    (saved["on"] == true).then_some((saved["key"].as_str().filter(|k| k.len() == 32)?.to_string(), until))
 }
 
 /// Return what an agent runs so that the comments reach the chat `chat`, for the answer of a command it runs anyway while nobody listens there.
@@ -1473,13 +1605,19 @@ fn read_cuts(app: &App, due: &std::sync::mpsc::Receiver<(String, String)>) {
     }
 }
 
-/// Start the background loops of `app`: the reading of cut texts of what `due` names (see `read_cuts`); every 5 s expired claims reopen and their canvases get a live comment event,
+/// Start the background loops of `app`: the reading of cut texts of what `due` names (see `read_cuts`); every 5 s the local network access past its deadline goes off, expired claims reopen and their canvases get a live comment event,
 /// the screens of an import that went silent stop waiting and their canvases get a live artboard event, and every
 /// second each watched canvas (one with an open live event stream, see `events`) whose flow folder changed (or is seen for the
-/// first time while watched) gets a live artboard event; a canvas no page watches is not walked. The counts of the work
-/// done (see `crate::meter`) are taken from the state directory now and kept there every 5 minutes.
+/// first time while watched) gets a live artboard event; a canvas no page watches is not walked. Every hour the pictures over
+/// the limit go away (see `crate::shot::trim`). The counts of the work done (see `crate::meter`) are taken from the state directory now and kept there every 5 minutes.
 fn background(app: Arc<App>, due: std::sync::mpsc::Receiver<(String, String)>) {
     crate::meter::load(&home());
+    tokio::spawn(async {
+        loop {
+            let _ = tokio::task::spawn_blocking(|| crate::shot::trim(&home(), crate::shot::SHOTS_MOST)).await;
+            tokio::time::sleep(Duration::from_secs(3600)).await;
+        }
+    });
     tokio::spawn(async {
         loop {
             tokio::time::sleep(Duration::from_secs(300)).await;
@@ -1497,6 +1635,7 @@ fn background(app: Arc<App>, due: std::sync::mpsc::Receiver<(String, String)>) {
                 for c in changed { a.emit(&c, "comment"); }
             }
             for c in a.store.expire_arrivals() { a.emit(&c, "artboard"); }
+            lan_expire(&a);
         }
     });
     tokio::spawn(async move {
@@ -1583,13 +1722,14 @@ pub enum Claim {
 /// for as long as the caller keeps it, or `Claim::Theirs` with the port of the server that keeps the place. A holder that server.json records and that is not
 /// older than this program keeps the place. An older one is asked to stop (see `quit`) and waited for. A holder that is still
 /// there after `bound` (older and not stopping, or not answering) has its process ended when it is another process and an
-/// AnyFeedback one (see `is_anyfeedback`). Fails with `Conflict` when the lock is still held 10 s after `bound`.
+/// AnyFeedback one (see `is_anyfeedback`). The time it copies an older database (see `crate::cli::copying`), when it cannot answer yet, does not count, so its copy is never cut. Fails with `Conflict` when the lock is still held 10 s after `bound`.
 pub fn claim(dir: &Path, bound: Duration) -> Result<Claim> {
     std::fs::create_dir_all(dir)?;
     let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("engine.lock"))?;
-    let t0 = std::time::Instant::now();
+    let mut t0 = std::time::Instant::now();
     let (mut asked, mut ended) = (false, false);
     loop {
+        if crate::cli::copying(dir) { t0 = std::time::Instant::now(); }
         if lock.try_lock().is_ok() {
             std::fs::write(dir.join("engine.pid"), std::process::id().to_string())?;
             return Ok(Claim::Mine(lock));
@@ -1702,16 +1842,21 @@ pub async fn run(port: Option<u16>, ready: impl FnOnce(u16)) -> Result<u16> {
         return Ok(start);
     }
     let store = Store::open(&dir.join("anyfeedback.db"))?;
+    if let Err(e) = store.shrink(100 << 20) { eprintln!("anyfeedback: the database file was not shrunk: {e}"); }
     let (listener, real) = bind(start).await?;
     let (tx, _) = broadcast::channel(1024);
     let (cuts, due) = std::sync::mpsc::channel();
     let app = Arc::new(App { store, cuts, port: real, events: tx, chat: Notify::new(), presence: Mutex::new(HashMap::new()), lan: Mutex::new(None), views: Mutex::new(HashMap::new()), watchers: Mutex::new(HashMap::new()), kept: Mutex::default(), quit: Notify::new() });
     std::fs::write(dir.join("server.json"), json!({"port": real, "pid": std::process::id()}).to_string())?;
     background(app.clone(), due);
+    let kept = app.clone();
+    std::thread::spawn(move || match kept.store.compact() {
+        Ok(0) => {}
+        Ok(n) => eprintln!("anyfeedback: {n} pages did not read back the same and were left uncompressed"),
+        Err(e) => eprintln!("anyfeedback: the database was not compacted: {e}"),
+    });
     let saved: Value = std::fs::read_to_string(dir.join("lan.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-    if saved["on"] == true {
-        let _ = lan_start(&app, saved["key"].as_str().map(str::to_string)).await;
-    }
+    if let Some(kept) = lan_kept(&saved, now()) { let _ = lan_start(&app, Some(kept)).await; }
     ready(real);
     let router = Router::new().fallback(handle).with_state(app.clone());
     let (stopping, late) = (app.clone(), app);
@@ -1725,6 +1870,41 @@ pub async fn run(port: Option<u16>, ready: impl FnOnce(u16)) -> Result<u16> {
 #[cfg(test)]
 mod claim_tests {
     use super::*;
+
+    #[test]
+    fn the_local_network_access_has_a_deadline_a_limit_and_one_name_per_device() {
+        let key = "0".repeat(32);
+        let kept = |v: Value| lan_kept(&v, 1000.0);
+        assert_eq!(kept(json!({"on": true, "key": key, "until": 1500.0})), Some((key.clone(), 1500.0)));
+        for no in [json!({"on": true, "key": key}), json!({"on": true, "key": key, "until": 999.0}), json!({"on": true, "key": key, "until": 1e12}), json!({"on": false, "key": key, "until": 1500.0}), json!({"on": true, "key": "", "until": 1500.0})] { assert!(kept(no).is_none()); }
+        let mut d = Device::new();
+        assert!((0..LAN_WRITES).all(|_| d.count(true).is_none()) && d.count(true).is_some_and(|s| (1..=60).contains(&s)));
+        assert!((0..LAN_READS).all(|_| d.count(false).is_none()) && d.count(false).is_some());
+        d.since = Instant::now().checked_sub(Duration::from_secs(61)).unwrap_or(d.since);
+        assert!(d.count(true).is_none());
+        let mut say = |name: Value| { let mut b = json!({"author": name, "text": "x"}); d.sign(&mut b); b["author"].clone() };
+        assert_eq!([say(json!("Você")), say(json!("Ana")), say(json!("Rui")), say(json!("You")), say(json!(null))], [json!("Você"), json!("Ana"), json!("Ana"), json!("Ana"), json!("Ana")]);
+    }
+
+    #[test]
+    fn a_page_of_this_server_runs_only_its_own_scripts() {
+        let p = page_policy("<script src=\"/a.js\"></script>\r\n<script>\r\nlet a;\r\n</script>", "'none'");
+        assert!(p.contains(&format!("script-src 'self' 'sha256-{}';", base64::engine::general_purpose::STANDARD.encode(Sha256::digest("\nlet a;\n")))) && p.ends_with("frame-ancestors 'none'"), "{p}");
+        for (name, own) in [("home.html", 1), ("canvas.html", 3), ("app.html", 1)] {
+            let r = page(name, "'self'");
+            let p = r.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
+            assert!(p.matches("'sha256-").count() == own && !p.split(';').any(|d| d.trim().starts_with("script-src") && d.contains("unsafe")), "{name}: {p}");
+            assert_eq!(r.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+        }
+    }
+
+    #[test]
+    fn a_page_of_another_site_asks_for_no_picture() {
+        let nets = ["127.0.0.1:4995".to_string()];
+        let ask = |list: &[(&'static str, &str)]| { let mut h = axum::http::HeaderMap::new(); for (k, v) in list { h.insert(*k, HeaderValue::from_str(v).unwrap()); } own_request(&h, &nets) };
+        assert!(ask(&[]) && ask(&[("sec-fetch-site", "same-origin"), ("referer", "http://127.0.0.1:4995/c/ab1")]) && ask(&[("sec-fetch-site", "none")]) && ask(&[("origin", "http://127.0.0.1:4995")]));
+        for no in [("sec-fetch-site", "cross-site"), ("sec-fetch-site", "same-site"), ("origin", "null"), ("origin", "https://evil.example"), ("referer", "https://evil.example/x"), ("referer", "http://127.0.0.1:4995.evil.example/")] { assert!(!ask(&[no]), "{no:?}"); }
+    }
 
     #[test]
     fn a_route_is_counted_by_its_shape_and_never_by_what_it_names() {
@@ -1760,6 +1940,96 @@ mod claim_tests {
         let old = at("old");
         holder(&old, "0.0.1");
         assert!(matches!(claim(&old, Duration::from_secs(5)).unwrap(), Claim::Mine(_)));
+    }
+}
+
+#[cfg(test)]
+mod lan_tests {
+    use super::*;
+
+    /// A phone that opens the link with the key gets in until the deadline, writes under its first name, sends nothing that was held here, is told to wait past its limit, and gets the pages of a site of this computer in a sandbox.
+    #[test]
+    fn a_phone_gets_in_with_the_key_and_stays_within_its_name_its_limit_and_its_sandbox() {
+        let site = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let there = site.local_addr().unwrap().port();
+        std::thread::spawn(move || for s in site.incoming() {
+            let Ok(mut s) = s else { continue };
+            let _ = std::io::Read::read(&mut s, &mut [0u8; 1024]);
+            let _ = std::io::Write::write_all(&mut s, b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 2\r\nConnection: close\r\n\r\nhi");
+        });
+        tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap().block_on(async move {
+            let store = Store::open(&std::env::temp_dir().join(format!("anyfeedback-lan-{}", rand::random::<u64>())).join("a.db")).unwrap();
+            let cid = store.create_canvas("Orders", "chat", "", "", false).unwrap()["id"].as_str().unwrap().to_string();
+            let lan = Lan { key: "k".repeat(32), port: 4996, until: now() + 100.0, allowed: HashMap::new(), sites: HashSet::from([there]), task: tokio::spawn(async {}) };
+            let app = Arc::new(App { store, cuts: std::sync::mpsc::channel().0, port: 4995, events: broadcast::channel(8).0, chat: Notify::new(), presence: Mutex::default(), lan: Mutex::new(Some(lan)), views: Mutex::default(),
+                                     watchers: Mutex::default(), kept: Mutex::default(), quit: Notify::new() });
+            let ask = |ip: u8, method: &str, path: &str, body: Value| {
+                let req = Request::builder().method(method).uri(path).header(header::HOST, "192.168.0.2:4996").header(header::CONTENT_TYPE, "application/json").body(Body::from(body.to_string())).unwrap();
+                lan_handle(State(app.clone()), axum::extract::ConnectInfo(SocketAddr::from(([192, 168, 0, ip], 5000))), req)
+            };
+            assert_eq!(ask(9, "GET", "/api/files", Value::Null).await.status(), 403);
+            let r = ask(9, "GET", &format!("/?k={}", "k".repeat(32)), Value::Null).await;
+            let cookie = r.headers()[header::SET_COOKIE].to_str().unwrap().to_string();
+            let age: u64 = cookie.split("Max-Age=").nth(1).unwrap().split(';').next().unwrap().parse().unwrap();
+            assert!(r.status() == 302 && (90..=100).contains(&age), "{cookie}");
+            let page = ask(9, "GET", &format!("/lh/{there}/x"), Value::Null).await;
+            assert_eq!((page.status().as_u16(), page.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap()), (200, "sandbox allow-scripts"));
+            for name in ["Ana", "Rui"] { assert_eq!(ask(9, "POST", &format!("/api/canvas/{cid}/comments"), json!({"text": "x", "author": name})).await.status(), 200); }
+            assert!(app.store.get_canvas(&cid).unwrap()["comments"].as_array().unwrap().iter().all(|c| c["author"] == "Ana"));
+            let id = app.store.get_canvas(&cid).unwrap()["comments"][0]["id"].as_i64().unwrap();
+            app.store.answer(id, "later", "Bia", true).unwrap();
+            assert_eq!(ask(9, "POST", &format!("/api/comments/{id}/answer"), json!({"text": "go", "held": false, "lan": false})).await.status(), 200);
+            assert_eq!(app.store.comment(id).unwrap()["state"], "held");
+            app.post(&format!("/api/comments/{id}/answer"), &json!({"text": "now", "author": "Bia"})).unwrap();
+            assert_eq!(app.store.comment(id).unwrap()["state"], "open");
+            for _ in 3..LAN_WRITES { ask(9, "POST", "/api/comments/0/resolve", json!({})).await; }
+            let r = ask(9, "POST", &format!("/api/canvas/{cid}/comments"), json!({"text": "x"})).await;
+            assert!(r.status() == 429 && r.headers().contains_key(header::RETRY_AFTER));
+            assert_eq!(ask(9, "GET", "/api/files", Value::Null).await.status(), 200, "reading has a limit of its own");
+            assert_eq!(app.store.get_canvas(&cid).unwrap()["comments"].as_array().unwrap().len(), 2);
+        });
+    }
+
+    /// A phone reads what the pages show and writes what a person says or decides; every other route is refused.
+    #[test]
+    fn the_local_network_reaches_only_what_a_person_does_on_the_phone() {
+        for p in ["/", "/c/ab1", "/a/ab1", "/a/ab1/v/2", "/f/ab1/screens/x.html", "/style.css", "/bridge.js", "/api/files", "/api/files/ab1", "/api/canvas/ab1", "/api/canvas/ab1/events", "/api/canvas/ab1/handover", "/api/shot"] {
+            assert!(lan_allows(&Method::GET, p), "GET {p}");
+        }
+        for p in ["/api/files/ab1/download", "/api/canvas/ab1/files", "/api/canvas/ab1/outline", "/api/inbox", "/api/lan", "/api/usage", "/mcp", "/api/cast", "/api/openapi.json"] {
+            assert!(!lan_allows(&Method::GET, p), "GET {p}");
+        }
+        for p in ["/api/canvas/ab1/comments", "/api/canvas/ab1/release", "/api/canvas/ab1/approve", "/api/canvas/ab1/choose", "/api/comments/7/answer", "/api/comments/7/resolve"] {
+            assert!(lan_allows(&Method::POST, p), "POST {p}");
+        }
+        for p in ["/api/canvas/ab1/artboards", "/api/canvas/ab1/files", "/api/canvas/ab1/adopt", "/api/canvas/ab1/ask", "/api/canvas/ab1/pins", "/api/canvas/ab1/trash", "/api/canvas/ab1/patch", "/api/comments/7/delete", "/api/comments/7/reply",
+                  "/api/comments/7/claim", "/api/comments/7/state", "/api/artboards/ab1/delete", "/api/artboards/ab1/state", "/api/files/import", "/api/files/ab1/purge", "/api/folders", "/api/config", "/api/lan", "/api/kept", "/api/shot", "/api/canvas/ab1/comments/x"] {
+            assert!(!lan_allows(&Method::POST, p), "POST {p}");
+        }
+        assert!(!lan_allows(&Method::DELETE, "/api/files/ab1"));
+    }
+
+    /// What comes from the network never speaks as the agent, and neither removes shapes nor stands for a release.
+    #[test]
+    fn a_write_from_the_local_network_is_never_the_agents() {
+        for name in ["agent", " Agent "] {
+            let mut b = json!({"author": name, "by": "agent", "text": "x", "meta": {"via": "agent", "options": ["a"]}});
+            assert!(from_person(&mut b));
+            assert_eq!(b, json!({"author": "", "text": "x", "meta": {"options": ["a"]}}));
+        }
+        let mut b = json!({"author": "Ana", "meta": {"via": "click"}, "anchor": {"kind": "verdict"}});
+        assert!(from_person(&mut b) && b["author"] == "Ana" && b["meta"]["via"] == "click");
+        for mut b in [json!({"drop": ["s1"]}), json!({"drop": "s1"}), json!({"anchor": {"kind": "release"}}), json!({"anchor": {"kind": "question"}})] { assert!(!from_person(&mut b), "{b}"); }
+        assert!(from_person(&mut json!({"shapes": [], "drop": []})));
+    }
+
+    /// The ports a phone may reach are the ones the screen it was given names.
+    #[tokio::test]
+    async fn a_screen_opens_only_the_sites_it_names() {
+        let page = "<link href=\"http://localhost:5173/a.css\"><img src=\"//127.0.0.1:8010/i.png\"><p>port 3306</p>";
+        let (r, sites) = localize(send(200, page.as_bytes().to_vec(), "text/html; charset=utf-8", None)).await;
+        assert_eq!((r.status().as_u16(), sites), (200, vec![5173, 8010]));
+        assert!(localize(send(200, b"http://localhost:9".to_vec(), "image/png", None)).await.1.is_empty());
     }
 }
 

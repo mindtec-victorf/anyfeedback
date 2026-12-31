@@ -17,7 +17,9 @@ pub mod server;
 pub mod shapes;
 pub mod shelf;
 pub mod shot;
+pub mod squeeze;
 pub mod store;
+pub mod watches;
 
 use std::fmt;
 
@@ -28,6 +30,7 @@ pub enum Error {
     Conflict(String),
     TooLarge,
     Internal(String),
+    Copy { needs: Option<u64>, to: std::path::PathBuf, why: String },
     Limit { kind: &'static str, max: u64, value: u64 },
 }
 
@@ -39,9 +42,18 @@ impl fmt::Display for Error {
             Error::NotFound(m) => write!(f, "not found: {m}"),
             Error::Bad(m) | Error::Conflict(m) | Error::Internal(m) => f.write_str(m),
             Error::TooLarge => f.write_str("request body too large"),
+            Error::Copy { needs, to, why } => {
+                write!(f, "the database must be copied to {} before this version changes it, and the copy failed: {why}. Nothing was changed", to.display())?;
+                needs.map_or(Ok(()), |n| write!(f, "; it needs {} GB free there", gb(n)))
+            }
             Error::Limit { kind, max, value } => f.write_str(&Error::limit_message(kind, *max, *value)),
         }
     }
+}
+
+/// Return `n` bytes as gigabytes with one decimal, rounded up, such as "2.3".
+pub fn gb(n: u64) -> String {
+    format!("{:.1}", (n as f64 / 1073741824.0 * 10.0).ceil() / 10.0)
 }
 
 impl Error {

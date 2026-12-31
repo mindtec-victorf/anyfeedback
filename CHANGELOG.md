@@ -1,5 +1,63 @@
 # Changelog
 
+## 2.11.3
+
+**After you update**
+
+- The first time it opens, the app copies the database before changing it. It needs free space of about the size of the database, and a large
+  one takes more than a minute. An older version refuses the new database and says so.
+- A difference you accepted before this version, with no version recorded, has to be accepted again.
+- An approval inside a `.anyc` is history: on another computer, approve the artboard there.
+- Phone access is off after the update. Each access lasts 8 hours.
+
+**What changes**
+
+- **The database takes much less space:** artboards, their versions and the files of a flow are kept compressed, over what the artboards of a
+  canvas share. What the app, an agent and a `.anyc` get back is the same HTML, byte for byte. An older database is converted in the background, and its
+  file shrinks at the next opening.
+- **An update is installed only when its signature matches:** the release signs `SHA256SUMS`, and the app and `install.sh` check it. An update
+  that fails opens the app again and says why.
+- **Only you approve:** what an agent marks, what comes in a file or in `flow.json`, and a click inside an artboard never count as your
+  approval, and a delivery needs a check against the very version you approved.
+- **The local network reaches only what a person does on the phone,** with a limit for each device.
+- **An artboard cannot act for you:** it does not write, answer or send a comment without your gesture on the canvas, and a page takes files
+  only from its own project.
+- **A comment never passes for something else** in what an agent reads.
+- **The plugin runs only the installed program:** the copy in Python is gone. Without the program, the skill and the hooks say how to install it.
+- **MCP is lighter:** a short list of tools for the daily loop, `verbs` for the others, `run` for one or several verbs in one call, and `erase`
+  for what erases something whole. A long `wait` no longer holds the other calls.
+- **Agents draw diagrams of a service or an architecture** when you ask how something works: the flow skill has a complete example.
+- **A check tells the agent every difference** you see, and what still waits for you.
+- **With no agent connected, the canvas says so** and gives the message to send to one. Comment, approve and reject work from the keyboard.
+- **Deleting for good takes everything:** attachments, pictures and records.
+- **`find-secrets`** lists passwords and keys that older versions kept in the recorded steps of a page. It only reads.
+- **Publishing over a screen of a flow keeps the page it had,** as a loose artboard already did, up to 20 for each screen.
+- **Every new canvas is born in the one format,** with a flow.
+- **A check of a flow counts its cards, wires and steps,** and names each card that cuts its text.
+- **The first opening says what it is doing:** the window tells that it is preparing the files, waits for the copy to end, and says what is missing when it fails.
+- **An artboard over the limits of a page is refused** and the others stay as they were.
+- **An answer you sent is never lost:** the agent cannot close a comment, not even as failed, while it has not read your answer.
+- **An agent keeps waiting while the app restarts,** and each reply it reads has its id, so your approval in an answer can be recorded.
+- There is no macOS version yet, and the installer no longer looks for one.
+
+## 2.11.2
+
+- **A picture of an artboard no longer takes the memory of the computer:** a page with a filtered icon inside a box that scrolls sent the
+  hidden browser into a loop that took more than 200 MB each second. These pages now get their picture, drawn as before.
+- **A tab that hangs is closed** when its picture fails, instead of staying open for up to two minutes, and on Windows no tab of the hidden browser
+  takes more than 2 GB. The live picture of an artboard whose tab ended goes on in a new one.
+- **The pictures of a check are as wide as the artboard:** a phone artboard checked against its built page showed both cut on the right.
+- **The list of files opens without reading every canvas:** it asks only for what waits for you, when it opens and each time its window
+  comes to the front. The first search inside the files now reads the canvases when you ask for it, several at the same time, so it
+  takes longer than the next ones.
+- **The loading screen shows how far it got:** the bar moves when the canvas was asked for, when the server answered, when the answer was read
+  and when the artboards are in place, and says what it is doing. A light runs over it all the while, also when the page is busy, and stays
+  still with reduced motion or with the effects off.
+- **Changing canvas with the left menu open is lighter:** the rows of the new canvas take their place without an animation behind the loading
+  screen, and arrows that leave from an element are drawn once instead of once for each.
+- **Windows installs with the setup `.exe` alone:** `install.ps1` is gone, because antivirus programs block a PowerShell script that
+  downloads and runs an installer. The setup no longer uses PowerShell either.
+
 ## 2.11.1
 
 - **A closed window frees its memory:** 30 seconds after you close it, the page is let go, and the server goes on in the tray. Opening it

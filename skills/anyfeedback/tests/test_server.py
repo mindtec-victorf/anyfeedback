@@ -1,5 +1,4 @@
 import json
-import os
 import re
 import socket
 import threading
@@ -11,9 +10,7 @@ from pathlib import Path
 
 import pytest
 
-import server
 import shot
-from store import Store, home
 
 
 def _free_port():
@@ -179,7 +176,7 @@ def test_shot_takes_a_cached_png_of_a_local_page_with_the_installed_browser(base
         assert e.value.code == 400
 
 
-@pytest.mark.skipif(shot.browser() is None or not os.environ.get("ANYFEEDBACK_BIN"), reason="needs Chrome or Edge and the native server")
+@pytest.mark.skipif(shot.browser() is None, reason="no Chrome or Edge installed")
 def test_a_page_that_never_rests_is_waited_for_only_once(base: str, anyfeedback_home: Path) -> None:
     """The first picture of a page that keeps changing marks it, and the one at another size comes without the full wait; a page that rests is not marked."""
     c = _canvas(base)
@@ -194,29 +191,18 @@ def test_a_page_that_never_rests_is_waited_for_only_once(base: str, anyfeedback_
     assert took["moving", 1] < took["moving", 0.25] - 2, took
 
 
-def test_expired_claim_emits_comment_event(anyfeedback_home, clock):
-    from conftest import free_port
-    st = Store(home() / "anyfeedback.db", now=clock)
-    srv = server.make_server(st, free_port(), tick=0.2)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    b = f"http://127.0.0.1:{srv.server_address[1]}"
-    try:
-        c = _canvas(b)
-        m = _post(b, f"/api/canvas/{c}/comments", {"artboard_id": None, "anchor": {}, "text": "hi", "author": "V"})
-        _post(b, f"/api/comments/{m['id']}/claim", {"chat_id": "chat-x"})
-        r = urllib.request.urlopen(b + f"/api/canvas/{c}/events", timeout=5)
-        clock.advance(901)
-        t0 = time.time()
-        seen = False
-        while time.time() - t0 < 3:
-            if r.readline().decode().startswith("event: comment"):
-                seen = True
-                break
-        r.close()
-        assert seen
-    finally:
-        srv.shutdown()
-        srv.server_close()
+def test_expired_claim_emits_comment_event(store):
+    c = _canvas(store.base)
+    m = _post(store.base, f"/api/canvas/{c}/comments", {"artboard_id": None, "anchor": {}, "text": "hi", "author": "V"})
+    _post(store.base, f"/api/comments/{m['id']}/claim", {"chat_id": "chat-x"})
+    r = urllib.request.urlopen(store.base + f"/api/canvas/{c}/events", timeout=20)
+    store.age(901)
+    t0 = time.time()
+    seen = False
+    while time.time() - t0 < 20 and not seen:
+        seen = r.readline().decode().startswith("event: comment")
+    r.close()
+    assert seen
 
 
 def test_release_and_answer_routes(base):
@@ -376,7 +362,6 @@ def test_the_chosen_language_is_kept_and_only_pages_of_this_computer_change_it(b
     assert api(base, "GET", "/api/config")["lang"] == "pt-BR"
 
 
-@pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="only the Rust server opens the desktop app")
 def test_a_canvas_opens_in_the_app_only_from_a_page_of_this_computer(base):
     from conftest import api
     c = _canvas(base)
@@ -411,16 +396,21 @@ def test_a_release_is_refused_when_the_artboards_changed_since_the_plan(base):
     assert (st["releases"][-1]["total"], st["releases"][-1]["done"]) == (2, 0)
 
 
+UNLISTED = {"/api/render", "/api/cast", "/api/comments/{id}/step", "/api/files/{id}/archive", "/api/files/{id}/unarchive"}
+
+
 def test_openapi_describes_the_routes_the_server_answers(base):
     doc = json.loads(urllib.request.build_opener(urllib.request.ProxyHandler({})).open(base + "/api/openapi.json", timeout=5).read())
     assert doc["openapi"].startswith("3.") and len(doc["paths"]) > 40
     paths = {re.sub(r"\{\w+\}", "{id}", p) for p in doc["paths"]}
-    src = (Path(__file__).resolve().parents[1] / "scripts" / "server.py").read_text(encoding="utf-8")
-    for raw in re.findall(r'"(/api/[^"]+)"', src):
-        route = re.sub(r"\(?\[a-z0-9\]\+\)?|\(?\\d\+\)?", "{id}", raw)
+    src = (Path(__file__).resolve().parents[3] / "src" / "server.rs").read_text(encoding="utf-8")
+    raws = re.findall(r'path == "(/api/[^"]+)"', src) + re.findall(r'r"\^(/api/[^"]+)\$"', src)
+    assert len(raws) > 20
+    for raw in set(raws) - {"/api/canvas/([a-z0-9]+)/([a-z]+)"}:
+        route = re.sub(r"\(\[a-z0-9\](?:\[a-z0-9-\]\{0,62\}|\+)\)|\(\\d\+\)", "{id}", raw)
         m = re.search(r"\(([a-z|]+)\)", route)
         for one in [route[:m.start()] + v + route[m.end():] for v in m[1].split("|")] if m else [route]:
-            assert one in paths, one
+            assert (one in paths) != (one in UNLISTED), one
 
 
 def test_step_label_and_archive_routes(base):

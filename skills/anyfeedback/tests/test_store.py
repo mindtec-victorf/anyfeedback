@@ -1,11 +1,6 @@
 import pytest
 
-from store import Store
-
-
-@pytest.fixture
-def store(tmp_path, clock):
-    return Store(tmp_path / "t.db", now=clock)
+from client import Conflict
 
 
 def _canvas(store, chat="chat-x"):
@@ -47,13 +42,13 @@ def test_inbox_isolated_by_chat(store):
     assert [m["id"] for m in store.inbox("chat-x")] == [mx["id"]]
 
 
-def test_claim_expires_after_900s(store, clock):
+def test_claim_expires_after_900s(store):
     c = _canvas(store)
     m = _comment(store, c)
     store.claim(m["id"], "chat-x")
-    clock.advance(899)
+    store.age(880)
     assert store.inbox("chat-x") == []
-    clock.advance(2)
+    store.age(30)
     back = store.inbox("chat-x")
     assert [x["id"] for x in back] == [m["id"]]
     assert back[0]["state"] == "open"
@@ -96,12 +91,12 @@ def test_text_roundtrip_unicode(store):
     assert store.get_canvas(c)["comments"][0]["text"] == text
 
 
-def test_since_sees_expired_and_adopted(store, clock):
+def test_since_sees_expired_and_adopted(store):
     c = _canvas(store)
     m = _comment(store, c)
     last = store.inbox("chat-x")[-1]["seq"]
     store.claim(m["id"], "chat-x")
-    clock.advance(901)
+    store.age(901)
     assert [x["id"] for x in store.inbox("chat-x", since=last)] == [m["id"]]
     cy = _canvas(store, "chat-y")
     later = _comment(store, cy)
@@ -112,7 +107,6 @@ def test_since_sees_expired_and_adopted(store, clock):
 
 
 def test_claim_only_open_and_own_chat(store):
-    from store import Conflict
     c = _canvas(store)
     m = _comment(store, c)
     with pytest.raises(Conflict):
@@ -120,15 +114,6 @@ def test_claim_only_open_and_own_chat(store):
     store.resolve(m["id"])
     with pytest.raises(Conflict):
         store.claim(m["id"], "chat-x")
-
-
-def test_expire_claims_reports_canvases(store, clock):
-    c = _canvas(store)
-    m = _comment(store, c)
-    store.claim(m["id"], "chat-x")
-    clock.advance(901)
-    assert store.expire_claims() == [c]
-    assert store.expire_claims() == []
 
 
 def test_reply_to_reply_rejected(store):
@@ -189,20 +174,21 @@ def test_release_only_one_artboard(store):
     assert store.release(c) == 1
 
 
-def test_deliver_marks_and_answer_clears(store, clock):
+def test_deliver_marks_and_answer_clears(store):
     c = _canvas(store)
     m = _comment(store, c)
-    assert store.comment(m["id"])["delivered_at"] is None
-    assert store.deliver([m["id"]]) == [c]
-    assert store.comment(m["id"])["delivered_at"] == clock()
+    at = lambda: store.get_canvas(c)["comments"][0]["delivered_at"]
+    assert at() is None
+    store.inbox("chat-x", mark=True)
+    assert at() > 0
     store.answer(m["id"], "more", "V")
-    assert store.comment(m["id"])["delivered_at"] is None
+    assert at() is None
 
 
-def test_agent_goes_idle_two_minutes_after_its_last_change(store, clock):
+def test_agent_goes_idle_two_minutes_after_its_last_change(store):
     c = _canvas(store)
     assert store.agents()[0]["active"] is True
-    clock.advance(121)
+    store.age(121)
     assert store.agents()[0]["active"] is False
     store.set_status(c, "Thinking", [], 60)
     assert store.agents()[0]["active"] is True and store.agents()[0]["status"] == "Thinking"

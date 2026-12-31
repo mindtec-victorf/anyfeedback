@@ -63,22 +63,28 @@ git clone https://github.com/mindtec-victorf/anyfeedback
 claude --plugin-dir ./anyfeedback
 ```
 
-Then run the installer from the plugin folder once. It installs the native binary to `~/.anyfeedback/bin`, after checking
-the download against the release's `SHA256SUMS`, and the hooks and the skills use it from then on. Without it the plugin
-falls back to a smaller Python 3 version, without `patch`, `edit`, shared parts or `release`. On Windows the installer also
-adds the AnyFeedback desktop app (checked the same
-way) and starts it in the tray, so agents open canvases in the app; add `-NoApp` to skip it.
+Then install the native binary once. It goes to `~/.anyfeedback/bin`, and the hooks and the skills use it from then on.
+Without it nothing else works: the hooks and the skills only say how to install it.
 
-```powershell
-powershell -ExecutionPolicy Bypass -File install.ps1
-```
+**Windows:** download
+[AnyFeedback-x86_64-pc-windows-msvc-setup.exe](https://github.com/mindtec-victorf/anyfeedback/releases/latest/download/AnyFeedback-x86_64-pc-windows-msvc-setup.exe)
+in the browser and open it yourself. It installs the desktop app, where agents open canvases, and the binary. Do not have an
+agent run it: from inside the Claude desktop app, Windows puts the app in a private folder that the shortcut does not use.
+The setup carries no Windows code-signing certificate, so Windows may warn of an unknown publisher; `SHA256SUMS` in the
+[release](https://github.com/mindtec-victorf/anyfeedback/releases/latest) has its hash. From then on, the app installs an
+update only when the release signature matches.
+
+**Linux:** run the installer from the plugin folder. It needs `openssl`, and checks the download against the release's
+signed `SHA256SUMS`.
 
 ```bash
 sh install.sh
 ```
 
-With Claude Code in WSL, run only `install.ps1` on Windows: the hook and the skill in WSL use the binary installed
-there, so WSL and the desktop app share one server and one database. `install.sh` in WSL is not needed.
+There is no macOS version yet.
+
+With Claude Code in WSL, install only on Windows: the hook and the skill in WSL use the binary installed there, so WSL and
+the desktop app share one server and one database. `install.sh` in WSL is not needed.
 
 To freeze pages of a running app (`publish --url`), you also need Node.js and a Chromium:
 `npm i -g playwright && npx playwright install chromium`. AnySnap itself installs on the first freeze.
@@ -104,7 +110,7 @@ You comment on the canvas:
 | Several places, one comment | hold **Shift** while clicking, release to write |
 | Comment on the canvas itself | click empty canvas ("where is the detail artboard?") |
 | Save for later | **Enter**, or **Esc** (keeps what you wrote as a draft on its pin) |
-| Send to the agent now | **Ctrl+Enter** (**Cmd+Enter** on macOS) |
+| Send to the agent now | **Ctrl+Enter** (**Cmd+Enter** on a Mac browser) |
 | Send the saved ones | right-click the canvas or an artboard |
 | Pan / zoom | wheel pans; **Ctrl+wheel** or pinch zooms |
 | Fit everything / 100% | **Shift+1** / **Shift+0** |
@@ -129,8 +135,11 @@ is inside them, with a step-by-step you can play. The agent posts its doubts on
 the canvas, on an artboard, a node, a wire or the canvas as a whole, usually with options to answer in one click.
 
 Reply in a comment's thread to ask for more; the agent gets your answer with the whole thread.
-When the session resumes, a hook tells the chat its id and any comments still
-pending, so nothing is lost across `/clear` or a restart.
+In Claude Code, when the session resumes, a hook tells the chat its id and any comments
+still pending. After `/clear` the chat is a new one and the comments stay with the
+earlier chat: the new one is told how many wait there, with the command that brings
+each canvas to it, and takes none by itself, since two chats may work in one folder.
+It knows only the chats of the same folder that Claude Code still keeps a transcript of.
 
 ## Flows
 
@@ -154,8 +163,9 @@ The agent picks a chat id (for example `codex-customers`) and loops on
 needs no background watcher and no hook.
 
 Agents that speak MCP (Claude Desktop, Cursor, Codex and others) can use the same verbs as tools:
-`anyfeedback mcp` serves them over stdio, one tool per verb (`open`, `publish`, `wait`,
-`start`, `finish`...), with the guide as the server's instructions.
+`anyfeedback mcp` serves them over stdio: a short list of tools for the daily loop (`open`, `publish`, `wait`, `start`,
+`finish`...), `verbs`, which tells every other verb, `run`, which runs any of them, one or several in one call, and `erase`
+for what erases something whole. The guide comes as the server's instructions.
 
 ```json
 { "mcpServers": { "anyfeedback": { "command": "anyfeedback", "args": ["mcp"] } } }
@@ -186,7 +196,7 @@ frame it; the files page cannot be framed.
 ## Works on
 
 Linux, Windows and WSL. CI tests Linux and Windows.
-The native binary needs nothing else; the Python fallback needs Python 3.10 or newer. Node.js and a
+The program needs nothing else. Node.js and a
 Chromium are needed only to freeze running pages; Playwright for Python only to run the tests.
 
 ## Learn more

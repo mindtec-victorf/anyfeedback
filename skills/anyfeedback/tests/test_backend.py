@@ -4,8 +4,7 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import api, click_still, open_canvas, until
-from test_flow import write_flow
-import flow
+from test_flow import flow_dir, loaded, refused, write_flow
 
 BACKEND = {
     "nodes": [
@@ -25,19 +24,19 @@ def backend_flow(root):
     return data
 
 
-def test_load_reads_the_backend_section(tmp_path):
-    backend_flow(tmp_path)
-    b = flow.load(tmp_path)["backend"]
+def test_load_reads_the_backend_section(base, flow_dir):
+    backend_flow(flow_dir)
+    b = loaded(base, flow_dir)["backend"]
     assert [n["id"] for n in b["nodes"]] == ["req", "api", "db"]
     assert b["nodes"][0]["rows"] == [["body", "{items}"]] and b["nodes"][1]["code"] == "validate(body)" and b["nodes"][2]["x"] is None
-    assert b["wires"][0] == {"id": "w1", "from": "req", "to": "api", "step": 1, "label": "JSON", "color": "#e5484d"} and b["wires"][1]["color"] is None
+    assert {"id": "w1", "from": "req", "to": "api", "step": 1, "label": "JSON", "color": "#e5484d"}.items() <= b["wires"][0].items() and b["wires"][1]["color"] is None
     assert b["steps"][1]["title"] == "Save"
     assert [n["join"] for n in b["nodes"]] == [None, "all", None]
 
 
-def test_flow_without_backend_has_none(tmp_path):
-    write_flow(tmp_path)
-    assert flow.load(tmp_path)["backend"] is None
+def test_flow_without_backend_has_none(base, flow_dir):
+    write_flow(flow_dir)
+    assert loaded(base, flow_dir)["backend"] is None
 
 
 @pytest.mark.parametrize("change, message", [
@@ -52,8 +51,7 @@ def test_load_rejects_invalid_backends(tmp_path, change, message):
     data = backend_flow(tmp_path)
     change(data["backend"])
     (tmp_path / "flow.json").write_text(json.dumps(data), encoding="utf-8")
-    with pytest.raises(ValueError, match=message):
-        flow.load(tmp_path)
+    assert message in refused(tmp_path)
 
 
 def test_moving_a_node_writes_flow_json_and_arrange_forgets_it(base, tmp_path):

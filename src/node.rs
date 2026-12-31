@@ -9,6 +9,16 @@ use std::rc::Rc;
 use std::sync::LazyLock;
 
 pub(crate) static BODY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)<body[\s>/]").unwrap());
+/// Return `html` with the `<body>` the browser implies written where the browser starts it, and the place and the length of what was added (0 when the page has
+/// its own): after the doctype, the comments, `<html>` and everything that goes in the head.
+pub(crate) fn bodied(html: &str) -> (Cow<'_, str>, usize, usize) {
+    static HEAD: LazyLock<Regex> = LazyLock::new(|| Regex::new(concat!(r#"(?is)^(?:\s+|<!--.*?-->|<!doctype[^>]*>|</?(?:html|head|meta|link|base)(?:\s(?:"[^"]*"|'[^']*'|[^'">])*)?/?>"#,
+        r"|<title[^>]*>.*?</title\s*>|<style[^>]*>.*?</style\s*>|<script[^>]*>.*?</script\s*>|<noscript[^>]*>.*?</noscript\s*>|<template[^>]*>.*?</template\s*>)*")).unwrap());
+    if BODY.is_match(html) { return (Cow::Borrowed(html), 0, 0); }
+    let at = HEAD.find(html).map_or(0, |m| m.end());
+    (Cow::Owned(format!("{}<body>{}", &html[..at], &html[at..])), at, "<body>".len())
+}
+
 static DATA_URI: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(data:[^,"'\s)]*,)[^"'\s)]{200,}"#).unwrap());
 const ELIDED: &str = "…elided-";
 
@@ -36,21 +46,20 @@ fn parse(sel: &str) -> Result<Selector> {
     s.parse::<Selector>().map_err(|e| Error::Bad(format!("selector {s:?} is not supported: {e}")))
 }
 
-/// Run lol_html over `html` (prefixed with `<body>` when the page has no body tag, so the `body > …` paths of the pins match
+/// Run lol_html over `html` (with the `<body>` it implies, see `bodied`, so the `body > …` paths of the pins match
 /// as in the browser) and wrap the first element `sel` matches between two unique comment markers, applying `op` to it when
 /// given: `Op::Text` sets its content to the text (escaped), `Op::Attr` sets the attribute or, with no value, removes it;
-/// `Op::Html` changes nothing here. Return the output, the two markers, the length of the prefix added and the number of
+/// `Op::Html` changes nothing here. Return the output, the two markers, the place and the length of the `<body>` added and the number of
 /// elements `sel` matches. Fail with `Bad` for an unsupported selector, HTML lol_html cannot parse unambiguously, text on a
 /// void element or an invalid attribute name.
-fn marked(html: &str, sel: &str, op: Option<&Op>) -> Result<(String, String, String, usize, usize)> {
+fn marked(html: &str, sel: &str, op: Option<&Op>) -> Result<(String, String, String, (usize, usize), usize)> {
     let selector = parse(sel)?;
     let nonce = loop {
         let n = format!("{:016x}", rand::random::<u64>());
         if !html.contains(&n) { break n; }
     };
     let (a, b) = (format!("<!--af{nonce}-->"), format!("<!--/af{nonce}-->"));
-    let wrap = if BODY.is_match(html) { "" } else { "<body>" };
-    let input = format!("{wrap}{html}");
+    let (input, at, added) = bodied(html);
     let count = Rc::new(RefCell::new(0usize));
     let problem: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
     let (c, p, ma, mb, op) = (count.clone(), problem.clone(), a.clone(), b.clone(), op.cloned());
@@ -81,7 +90,7 @@ fn marked(html: &str, sel: &str, op: Option<&Op>) -> Result<(String, String, Str
     }).map_err(|e| Error::Bad(format!("the page could not be read: {e}")))?;
     if let Some(m) = problem.borrow_mut().take() { return Err(Error::Bad(m)); }
     let n = *count.borrow();
-    Ok((out, a, b, wrap.len(), n))
+    Ok((out, a, b, (at, added), n))
 }
 
 /// Return the selector that picks in the source `html` the element `sel` picks in the browser: `sel` itself when it matches
@@ -110,11 +119,13 @@ fn resolved(html: &str, sel: &str) -> Result<String> {
 /// body a page without `<body>` tag only implies, or when the element has no end tag in the source (its end is implied, as
 /// for an unclosed `<p>` or `<li>`), whose range is unknown.
 pub fn find(html: &str, sel: &str) -> Result<Found> {
-    let (out, a, b, off, count) = marked(html, &resolved(html, sel)?, None)?;
+    let (out, a, b, (at, added), count) = marked(html, &resolved(html, sel)?, None)?;
     let Some(pa) = out.find(&a) else { return Err(Error::NotFound(format!("no element matches {:?}", sel.trim()))) };
     let pb = out.find(&b).ok_or_else(|| Error::Bad(format!("the element {:?} matches has no end tag in the source; use its parent or a child", sel.trim())))?;
-    if pa < off { return Err(Error::Bad("the page has no <body> tag: pick an element inside it".into())); }
-    Ok(Found { start: pa - off, end: pb - a.len() - off, count })
+    let pb = pb - a.len();
+    if added > 0 && pa == at { return Err(Error::Bad("the page has no <body> tag: pick an element inside it".into())); }
+    let back = |p: usize| if added > 0 && p > at { p - added } else { p };
+    Ok(Found { start: back(pa), end: back(pb), count })
 }
 
 /// Return `html` with every `data:` URI of 200 characters or more cut to its header plus `…elided-<n>-bytes`, so a node read
@@ -340,8 +351,8 @@ pub(crate) fn cut(t: &str, n: usize) -> String {
 /// level in page order until the budget runs out. Return {outline, blocks, shown}. Fails as `find` when `under` picks
 /// nothing, and with `Bad` when lol_html cannot parse the page.
 pub fn outline(html: &str, under: Option<&str>, budget: usize) -> Result<Value> {
-    let wrap = if BODY.is_match(html) { "" } else { "<body>" };
-    let nodes = tree(&format!("{wrap}{html}"))?;
+    let (page, open, added) = bodied(html);
+    let nodes = tree(&page)?;
     let n = nodes.len();
     let (mut agg, mut head, mut ctl) = (vec![String::new(); n], vec![String::new(); n], vec![0usize; n]);
     for i in (0..n).rev() {
@@ -372,7 +383,7 @@ pub fn outline(html: &str, under: Option<&str>, budget: usize) -> Result<Value> 
         None => 0,
         Some(sel) => {
             let f = find(html, sel)?;
-            let at = f.start + wrap.len();
+            let at = if f.start >= open { f.start + added } else { f.start };
             nodes.iter().position(|x| x.at == at && !x.skip).unwrap_or(0)
         }
     };
@@ -463,6 +474,13 @@ mod tests {
         assert_eq!(get(frag, "body > div:nth-of-type(1) > p:nth-of-type(2)", false).unwrap().0, "<p>b</p>");
         let (page, _, _, _) = patch(frag, "body > div:nth-of-type(1) > p:nth-of-type(2)", &Op::Text("c".into())).unwrap();
         assert_eq!(page, "<div><p>a</p><p>c</p></div>");
+        for head in ["<!doctype html><html lang=\"pt\"><head><title>x > y</title><style>p{color:red}</style></head>\n", "<!DOCTYPE html>\n<!-- a --><title>x</title><meta content=\"a>b\"><link rel=x>\n", "<html>", "<style>a{}</style>", "<head></head>"] {
+            let html = format!("{head}{frag}{}", if head.contains("<html") { "</html>" } else { "" });
+            assert_eq!(get(&html, "body > div:nth-of-type(1) > p:nth-of-type(2)", false).unwrap().0, "<p>b</p>", "{head}");
+            assert_eq!(patch(&html, "body > div:nth-of-type(1) > p:nth-of-type(2)", &Op::Text("c".into())).unwrap().0, html.replace("<p>b</p>", "<p>c</p>"));
+            assert!(find(&html, "body").is_err());
+            assert!(outline(&html, None, 4000).unwrap()["outline"].as_str().unwrap().contains("body > div"), "{head}");
+        }
     }
 
     #[test]

@@ -121,7 +121,7 @@ window.Approval = (() => {
     for (const x of open.edit ? all : all.filter((y) => cover.has(y.id) || few)) {
       const on = cover.has(x.id), row = el(open.edit ? "button" : "div", "apv-r" + (on ? " in" : "")), tick = el("span", "tk");
       tick.innerHTML = UI.icon("ok");
-      row.append(tick, el("b", "", x.label), el("span", "", !on ? T.out : x.approval && x.approval.comment === p.comment && x.approval.changed ? T.changedToo : [host.letter(x.id) && fill(T.version, { v: host.letter(x.id) }), versionOf(x, x.approval && x.approval.comment === p.comment ? x.approval.rev : x.rev)].filter(Boolean).join(", ")));
+      row.append(tick, el("b", "", x.label), el("span", "", !on ? T.out : x.approval && x.approval.comment === p.comment && x.approval.changed && x.state !== "developing" ? T.changedToo : [host.letter(x.id) && fill(T.version, { v: host.letter(x.id) }), versionOf(x, x.approval && x.approval.comment === p.comment ? x.approval.rev : x.rev)].filter(Boolean).join(", ")));
       if (open.edit) {
         row.type = "button";
         row.setAttribute("role", "checkbox");

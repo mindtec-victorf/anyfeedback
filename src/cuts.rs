@@ -42,6 +42,20 @@ pub fn said(item: &Value) -> String {
 mod tests {
     use super::*;
 
+    /// A page that sends Chrome into a layout loop only when it gets narrow (see calm.js) is read at both widths.
+    #[test]
+    fn a_page_that_loops_when_it_gets_narrow_is_read() {
+        if crate::shot::browser().is_none() { return; }
+        let home = std::env::temp_dir().join(format!("anyfeedback-cuts-{}", rand::random::<u64>()));
+        std::fs::create_dir_all(&home).unwrap();
+        let f = home.join("p.html");
+        std::fs::write(&f, "<meta name=viewport content='width=device-width'><style>svg{filter:blur(1px)}h1{white-space:nowrap}@media(max-width:600px){.row{overflow-x:auto}h1{width:90px;overflow:hidden}}</style><div class=row><button><svg><svg><rect width=8 height=6 opacity=.5 /><rect y=12 width=8 height=6 /></svg></svg></button><p style='width:900px'>text</p></div><h1 id=t>A long title</h1>").unwrap();
+        for _ in 0..4 {
+            let got = measure(&home, &format!("file:///{}", f.display().to_string().replace('\\', "/")), 1440, 900, &[]).unwrap();
+            assert_eq!(got["found"], json!([{"width": 390, "selector": "#t", "text": "A long title"}]));
+        }
+    }
+
     /// Cut text is found at the width where it is cut, and text that scrolls, is wholly hidden or fits is not.
     #[test]
     fn only_text_shown_in_part_counts() {

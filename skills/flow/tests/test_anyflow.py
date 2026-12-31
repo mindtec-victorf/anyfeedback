@@ -12,9 +12,7 @@ from typing import Iterator
 
 import pytest
 
-CLI = Path(__file__).resolve().parents[1] / "scripts" / "anyflow.py"
-ENGINE = os.environ.get("ANYFEEDBACK_CLI") or str(Path(__file__).resolve().parents[2] / "anyfeedback" / "scripts" / "anyfeedback.py")
-BIN = os.environ.get("ANYFEEDBACK_BIN")
+BIN = os.environ.get("ANYFEEDBACK_BIN") or "ANYFEEDBACK_BIN is not set"
 PAGE = '<body style="margin:0"><a class="go" href="#" style="display:block;margin:40px;width:120px">Next</a></body>'
 
 
@@ -29,7 +27,7 @@ def _free_port():
 @pytest.fixture
 def env(tmp_path):
     home = tmp_path / "afhome"
-    e = dict(os.environ, ANYFEEDBACK_CLI=ENGINE, ANYFEEDBACK_HOME=str(home), ANYFEEDBACK_PORT=str(_free_port()))
+    e = dict(os.environ, ANYFEEDBACK_HOME=str(home), ANYFEEDBACK_PORT=str(_free_port()))
     yield e
     sj = home / "server.json"
     if sj.exists():
@@ -40,14 +38,13 @@ def env(tmp_path):
 
 
 def run(env: dict, *args: object, ok: bool = True) -> dict:
-    """Run the AnyFlow verb `args[0]` with the other `args`: the binary's flow-<verb> (`open` and `changes` as they are) when ANYFEEDBACK_BIN is set,
-    else anyflow.py; return its JSON answer, or {"error": stderr} for a binary verb that failed, after checking it succeeded
-    exactly when `ok`."""
+    """Run the flow verb `args[0]` of the binary with the other `args` (flow-<verb>, `open` and `changes` as they are) and return
+    its JSON answer, or {"error": stderr} when it failed, after checking it succeeded exactly when `ok`."""
     verb, *rest = map(str, args)
-    cmd = [BIN, verb if verb in ("open", "changes") else f"flow-{verb}", *rest] if BIN else [sys.executable, str(CLI), verb, *rest]
+    cmd = [BIN, verb if verb in ("open", "changes") else f"flow-{verb}", *rest]
     r = subprocess.run(cmd, check=False, env=env, capture_output=True, text=True, encoding="utf-8", timeout=60)
     lines = r.stdout.strip().splitlines()
-    out = json.loads(lines[-1]) if lines and (ok or not BIN) else {"error": r.stderr.strip()}
+    out = json.loads(lines[-1]) if lines and ok else {"error": r.stderr.strip()}
     assert (r.returncode == 0) == ok, (r.returncode, out, r.stderr)
     return out
 
@@ -129,21 +126,6 @@ def test_check_reports_a_file_outside_the_folder(env, tmp_path, pages):
     assert "invalid flow" in run(env, "check", "--flow", flow, ok=False)["error"]
 
 
-@pytest.mark.skipif(bool(BIN), reason="the binary carries its own engine")
-def test_needs_anyfeedback_1_1(env, tmp_path, pages):
-    old = tmp_path / "old" / "anyfeedback"
-    (old / ".claude-plugin").mkdir(parents=True)
-    (old / ".claude-plugin" / "plugin.json").write_text('{"version": "1.0.0"}', encoding="utf-8")
-    cli = old / "skills" / "anyfeedback" / "scripts" / "anyfeedback.py"
-    cli.parent.mkdir(parents=True)
-    cli.write_text("", encoding="utf-8")
-    flow = tmp_path / "f"
-    run(env, "init", "--flow", flow, "--title", "T")
-    for engine in (cli, tmp_path / "missing.py"):
-        out = run(dict(env, ANYFEEDBACK_CLI=str(engine)), "check", "--flow", flow, ok=False)
-        assert "AnyFeedback plugin 1.1.0 or newer" in out["error"]
-
-
 def _api(env, method, path, body=None):
     port = json.loads((Path(env["ANYFEEDBACK_HOME"]) / "server.json").read_text())["port"]
     req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", method=method, headers={"Content-Type": "application/json"},
@@ -162,7 +144,7 @@ def test_open_comment_on_an_arrow_and_choose_a_variant(env, tmp_path, pages):
     _api(env, "POST", f"/api/canvas/{canvas['id']}/comments", {"artboard_id": None, "text": "only managers?", "author": "Ana",
          "anchor": {"kind": "edge", "edge": "list-new", "t": 0.5, "from": "list", "to": "new", "x": 0, "y": 0}})
     _api(env, "POST", f"/api/canvas/{canvas['id']}/choose", {"artboard_id": "new-b"})
-    saved = base64.b64decode(_api(env, "GET", f"/api/canvas/{canvas['id']}/files")["files"]["flow.json"]) if BIN else (flow / "flow.json").read_bytes()
+    saved = base64.b64decode(_api(env, "GET", f"/api/canvas/{canvas['id']}/files")["files"]["flow.json"])
     assert json.loads(saved)["screens"][1]["chosen"] == "new-b"
     inbox = _api(env, "GET", "/api/inbox?chat=chat-flow")
     assert [(i["anchor"]["kind"], i["anchor"]["edge"]) for i in inbox] == [("edge", "list-new")]
@@ -207,8 +189,6 @@ def test_refresh_freezes_again_the_screens_taken_from_a_url(env: dict, tmp_path:
     assert not list((flow / "screens").glob("*.refresh.html")) and not list((flow / "screens").glob("*.tmp.html"))
     run(env, "check", "--flow", flow)
     assert "taken from a URL" in run(env, "refresh", "--flow", flow, "--id", "nope", ok=False)["error"]
-
-needs_bin = pytest.mark.skipif(not BIN, reason="needs ANYFEEDBACK_BIN")
 
 FAKE_SNAP = r'''
 import json, os, sys, urllib.request
@@ -281,23 +261,6 @@ def _pages(tmp_path: Path, app: App, ids: list[str]) -> Path:
     return p
 
 
-@needs_bin
-def test_a_flow_built_by_anyflow_py_checks_and_opens_in_the_binary(env: dict, tmp_path: Path, pages: Path) -> None:
-    flow = tmp_path / "py-flow"
-    py = dict(env, ANYFEEDBACK_CLI=ENGINE)
-    for args in (["init", "--flow", flow, "--title", "From Python"],
-                 ["add-screen", "--flow", flow, "--id", "list", "--label", "Imports", "--file", pages / "list.html"],
-                 ["add-screen", "--flow", flow, "--id", "done", "--label", "Done", "--file", pages / "done.html"],
-                 ["add-edge", "--flow", flow, "--from", "list", "--to", "done", "--label", "Sent"]):
-        r = subprocess.run([sys.executable, str(CLI), *map(str, args)], env=py, capture_output=True, text=True, encoding="utf-8", timeout=60)
-        assert r.returncode == 0, r.stdout + r.stderr
-    assert run(env, "check", "--flow", flow) == {"ok": True, "screens": 2, "edges": 1, "warnings": [
-        "arrow: 1 leave no button (list-done): give each its from_selector in flow.json, or add it with flow-add-edge --selector"]}
-    canvas = run(env, "open", "--flow", flow, "--chat", "chat-py", "--label", "py")
-    assert [a["id"] for a in _api(env, "GET", f"/api/canvas/{canvas['id']}")["artboards"]] == ["list", "done"]
-
-
-@needs_bin
 def test_the_flow_verbs_never_start_a_server(env: dict, tmp_path: Path, pages: Path) -> None:
     flow = tmp_path / "f"
     run(env, "init", "--flow", flow, "--title", "Offline")
@@ -308,7 +271,6 @@ def test_the_flow_verbs_never_start_a_server(env: dict, tmp_path: Path, pages: P
     assert not (Path(env["ANYFEEDBACK_HOME"]) / "server.json").exists()
 
 
-@needs_bin
 def test_ten_screens_added_at_once_all_land_in_flow_json(env: dict, tmp_path: Path, pages: Path) -> None:
     flow = tmp_path / "f"
     run(env, "init", "--flow", flow, "--title", "Race")
@@ -320,7 +282,6 @@ def test_ten_screens_added_at_once_all_land_in_flow_json(env: dict, tmp_path: Pa
     assert all((flow / "screens" / f"s{i}.html").is_file() for i in range(10))
 
 
-@needs_bin
 def test_import_freezes_every_page_in_one_anysnap_run(snap: tuple[dict, Path], tmp_path: Path, app: App) -> None:
     env, calls = snap
     flow = tmp_path / "f"
@@ -339,7 +300,6 @@ def test_import_freezes_every_page_in_one_anysnap_run(snap: tuple[dict, Path], t
     assert "taken" in run(env, "import", "--flow", flow, "--pages", tmp_path / "pages.json", ok=False)["error"]
 
 
-@needs_bin
 def test_refresh_replaces_only_screens_with_a_source_and_keeps_a_failed_one(snap: tuple[dict, Path], tmp_path: Path, app: App, pages: Path) -> None:
     env, calls = snap
     flow = tmp_path / "f"
@@ -357,7 +317,6 @@ def test_refresh_replaces_only_screens_with_a_source_and_keeps_a_failed_one(snap
     assert len(calls.read_text().splitlines()) == 2
 
 
-@needs_bin
 def test_check_lists_the_addresses_a_screen_still_loads(env: dict, tmp_path: Path) -> None:
     src = tmp_path / "remote.html"
     src.write_text('<link rel="stylesheet" href="../shared/app.css"><img src="http://localhost:3000/x.png"><a href="https://example.com">site</a>', encoding="utf-8")
@@ -369,16 +328,14 @@ def test_check_lists_the_addresses_a_screen_still_loads(env: dict, tmp_path: Pat
     assert run(env, "check", "--flow", flow)["warnings"] == ["network: screens/home.html: http://localhost:3000/x.png", "network: shared/app.css: https://cdn.test/bg.png"]
 
 
-@needs_bin
-def test_mcp_lists_the_flow_verbs() -> None:
-    req = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}) + "\n"
+def test_mcp_tells_the_flow_verbs() -> None:
+    req = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "verbs"}}) + "\n"
     r = subprocess.run([BIN, "mcp"], input=req, capture_output=True, text=True, encoding="utf-8", timeout=30)
-    names = {t["name"] for t in json.loads(r.stdout.splitlines()[0])["result"]["tools"]}
+    names = {t.split("(")[0] for t in json.loads(r.stdout.splitlines()[0])["result"]["content"][0]["text"].splitlines()}
     assert {"flow_init", "flow_import", "flow_add_screen", "flow_add_variant", "flow_add_edge", "flow_add_decision", "flow_add_node",
             "flow_add_wire", "flow_add_step", "flow_refresh", "flow_check", "flow_extract_parts"} <= names
 
 
-@needs_bin
 def test_pages_that_are_not_http_are_never_frozen(snap: tuple[dict, Path], tmp_path: Path, app: App, pages: Path) -> None:
     env, calls = snap
     secret = tmp_path / "secret.txt"
@@ -406,7 +363,6 @@ def _link(link: Path, to: Path) -> None:
         pytest.skip(f"no symbolic links here: {e}")
 
 
-@needs_bin
 def test_a_screen_file_that_is_a_symbolic_link_is_never_written_through(env: dict, tmp_path: Path, pages: Path) -> None:
     outside = tmp_path / "outside.txt"
     outside.write_text("keep", encoding="utf-8")
@@ -424,7 +380,6 @@ def test_a_screen_file_that_is_a_symbolic_link_is_never_written_through(env: dic
     assert list(other.iterdir()) == []
 
 
-@needs_bin
 def test_a_shared_folder_that_is_a_symbolic_link_is_refused(snap: tuple[dict, Path], tmp_path: Path, app: App) -> None:
     env, calls = snap
     other = tmp_path / "elsewhere"
@@ -453,7 +408,6 @@ def _menu_pages(tmp_path: Path, app: App, ids: list[str]) -> Path:
     return p
 
 
-@needs_bin
 def test_import_extracts_the_shared_parts_and_refresh_never_overwrites_an_edited_one(snap: tuple[dict, Path], tmp_path: Path, app: App) -> None:
     env, _ = snap
     flow = tmp_path / "f"
@@ -471,7 +425,6 @@ def test_import_extracts_the_shared_parts_and_refresh_never_overwrites_an_edited
     assert all('<af-part src="parts/header-2.html">' in (flow / "screens" / f"{i}.html").read_text(encoding="utf-8") for i in ids)
 
 
-@needs_bin
 def test_a_screen_whose_tags_do_not_balance_is_skipped_and_left_as_it_was(env: dict, tmp_path: Path) -> None:
     flow = tmp_path / "f"
     run(env, "init", "--flow", flow, "--title", "Skip")
@@ -488,7 +441,6 @@ def test_a_screen_whose_tags_do_not_balance_is_skipped_and_left_as_it_was(env: d
         assert (flow / "screens" / f"{i}.html").read_text(encoding="utf-8") == html
 
 
-@needs_bin
 def test_click_and_wait_reach_anysnap_in_the_order_given_and_refresh_repeats_them(snap: tuple[dict, Path], tmp_path: Path, app: App) -> None:
     env, calls = snap
     app.pages["/live"] = "<p>Live</p>"
@@ -508,7 +460,6 @@ def test_click_and_wait_reach_anysnap_in_the_order_given_and_refresh_repeats_the
     assert [j["steps"] for j in json.loads(Path(f"{calls}.jobs").read_text())] == [order, [{"wait": "X"}, {"click": "Y"}]]
 
 
-@needs_bin
 def test_an_older_source_with_click_and_wait_still_refreshes_and_import_takes_steps_per_page(snap: tuple[dict, Path], tmp_path: Path, app: App) -> None:
     env, calls = snap
     app.pages["/a"] = app.pages["/b"] = "<p>Page</p>"
@@ -533,7 +484,6 @@ FORM = ('<form><input name="cpf" id="cpf"><select id="p"><option value="">-</opt
         '<script>p.onchange=()=>{a.textContent=p.selectedOptions[0].text==="Sim"?"Portability warning":""}</script>')
 
 
-@needs_bin
 def test_fill_and_select_reach_anysnap_in_order_and_refresh_repeats_them(snap: tuple[dict, Path], tmp_path: Path, app: App) -> None:
     env, calls = snap
     app.pages["/live"] = "<p>Live</p>"
@@ -592,7 +542,6 @@ def _import_held_after_the_first_page(env: dict, tmp_path: Path, **more: str) ->
     return c, arts[0], subprocess.CompletedProcess(p.args, p.returncode, out, err)
 
 
-@needs_bin
 def test_an_imported_page_shows_before_the_next_ones_are_frozen_and_keeps_its_revision(env: dict, tmp_path: Path) -> None:
     c, first, r = _import_held_after_the_first_page(env, tmp_path)
     out = json.loads(r.stdout.splitlines()[-1])
@@ -604,7 +553,6 @@ def test_an_imported_page_shows_before_the_next_ones_are_frozen_and_keeps_its_re
     assert run(env, "changes", "--canvas", c, "--screen", "a")["changes"] == []
 
 
-@needs_bin
 def test_an_import_that_loses_anysnap_keeps_the_pages_already_shown(env: dict, tmp_path: Path) -> None:
     c, _, r = _import_held_after_the_first_page(env, tmp_path, SLOW_SNAP_DIES="1")
     out = json.loads(r.stdout.splitlines()[-1])
@@ -633,7 +581,6 @@ if ready:
 '''
 
 
-@needs_bin
 def test_pages_that_get_ready_out_of_order_take_their_place_in_the_list(env: dict, tmp_path: Path) -> None:
     fake, go, pages = tmp_path / "readysnap.py", tmp_path / "go", tmp_path / "pages.json"
     fake.write_text(READY_SNAP, encoding="utf-8")
@@ -660,7 +607,6 @@ def test_pages_that_get_ready_out_of_order_take_their_place_in_the_list(env: dic
     assert [i for i, _ in shown()] == ["a", "b", "c"]
 
 
-@needs_bin
 def test_an_anysnap_that_does_not_know_as_ready_still_imports_every_page(env: dict, tmp_path: Path) -> None:
     fake, pages = tmp_path / "readysnap.py", tmp_path / "pages.json"
     fake.write_text(READY_SNAP, encoding="utf-8")
@@ -674,7 +620,6 @@ def test_an_anysnap_that_does_not_know_as_ready_still_imports_every_page(env: di
 REAL_SNAP = os.environ.get("ANYFEEDBACK_ANYSNAP")
 
 
-@needs_bin
 @pytest.mark.skipif(not REAL_SNAP, reason="needs ANYFEEDBACK_ANYSNAP")
 def test_a_screen_frozen_with_fill_and_select_is_frozen_again_in_the_same_state_by_refresh(env: dict, tmp_path: Path, app: App) -> None:
     app.pages["/form"] = FORM

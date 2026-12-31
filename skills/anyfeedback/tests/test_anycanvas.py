@@ -181,6 +181,16 @@ def test_set_port_moves_the_start_and_null_goes_back_to_the_border(page):
     assert abs(p["x"] - (a["x"] + a["w"])) < 1
 
 
+def test_set_ports_moves_many_starts_and_takes_one_back_to_the_border(page):
+    _flow(page, _n("a", "b", "c"), "[{id: 'ab', from: 'a', to: 'b'}, {id: 'bc', from: 'b', to: 'c'}]")
+    a, b = page.evaluate("[c.box('a'), c.box('b')]")
+    ab, bc = page.evaluate("c.setPorts([['ab', {x: 100, y: 50}], ['bc', {x: 120, y: 70}]]); [c.edgePoint('ab', 0), c.edgePoint('bc', 0)]")
+    assert (ab["x"], ab["y"], bc["x"], bc["y"]) == (a["x"] + 100, a["y"] + 40 + 50, b["x"] + 120, b["y"] + 40 + 70)
+    ab, bc = page.evaluate("c.setPorts([['ab', null], ['bc', {x: 90, y: 60}]]); [c.edgePoint('ab', 0), c.edgePoint('bc', 0)]")
+    assert abs(ab["x"] - (a["x"] + a["w"])) < 1
+    assert (bc["x"], bc["y"]) == (b["x"] + 90, b["y"] + 40 + 60)
+
+
 def test_click_on_edge_reports_id_and_position(page):
     _flow(page, _n("a", "b"), "[{id: 'ab', from: 'a', to: 'b', label: 'go'}]")
     page.evaluate("c.panBy(0, 0); window.hit = null; c.on('edge-click', (e) => { window.hit = [e.id, e.t]; })")

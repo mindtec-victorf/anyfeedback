@@ -1,13 +1,10 @@
 import json
-import os
 import urllib.error
 import urllib.request
 
 import pytest
 
 from conftest import api
-
-pytestmark = pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the local network access is served by the Rust engine")
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -42,6 +39,32 @@ def test_phone_opens_the_canvas_only_through_the_link_with_the_key(base, anyfeed
     assert api(base, "POST", "/api/lan", {"on": False})["on"] is False
     with pytest.raises(OSError):
         urllib.request.build_opener(urllib.request.ProxyHandler({})).open(lan + "/api/files", timeout=2)
+
+
+def test_the_phone_comments_but_never_publishes_deletes_or_speaks_as_the_agent(base):
+    on = api(base, "POST", "/api/lan", {"on": True})
+    lan, key = f"http://127.0.0.1:{on['port']}", on["url"].split("k=")[1]
+    c = api(base, "POST", "/api/canvas", {"title": "Orders", "chat_id": "chat-lan"})
+    get(f"{lan}/?k={key}")
+
+    def post(path, body, at=lan, **headers):
+        req = urllib.request.Request(at + path, data=json.dumps(body).encode(), headers={"Content-Type": "application/json", **headers})
+        try:
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=5) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, None
+
+    code, mine = post(f"/api/canvas/{c['id']}/comments", {"text": "bigger", "author": "agent", "anchor": {"kind": "canvas"}, "meta": {"via": "agent"}})
+    assert code == 200 and mine["author"] == "" and mine["meta"] == {}
+    assert post(f"/api/comments/{mine['id']}/answer", {"text": "and red", "author": "Ana"})[0] == 200
+    for path, body in ((f"/api/canvas/{c['id']}/artboards", {"label": "x", "html": "x", "base": "C:/"}), (f"/api/comments/{mine['id']}/delete", {}), (f"/api/comments/{mine['id']}/reply", {"text": "done"}),
+                       (f"/api/files/{c['file_id']}/purge", {}), ("/api/files/import", {"data": ""}), ("/api/config", {"lang": "en"}), ("/api/lan", {"on": False})):
+        assert post(path, body)[0] == 403, path
+    assert get(f"{lan}/api/files/{c['file_id']}/download")[0] == 403 and get(f"{lan}/api/inbox?chat=chat-lan")[0] == 403
+    assert post("/api/lan", {"on": False}, at=base, Origin="https://site.example")[0] == 403
+    assert api(base, "GET", "/api/lan?path=/")["on"] is True
+    api(base, "POST", "/api/lan", {"on": False})
 
 
 def _local_site():
@@ -80,6 +103,7 @@ def test_phone_gets_the_styles_a_screen_loads_from_localhost(base, tmp_path):
         assert get(f"{lan}/lh/{port}/style.css")[0] == 403
         get(f"{lan}/?k={key}")
         assert get(f"{lan}/f/{c}/shared/assets/f.otf")[1]["access-control-allow-origin"] == "*"
+        assert get(f"{lan}/lh/{port}/style.css")[0] == 403
         page = get(f"{lan}/f/{c}/s.html")[2].decode()
         assert f'href="/lh/{port}/style.css"' in page and f'src="/lh/{port}/img.png"' in page
         code, headers, css = get(f"{lan}/lh/{port}/style.css")

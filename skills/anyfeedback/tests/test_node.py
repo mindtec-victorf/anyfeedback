@@ -5,8 +5,6 @@ import sys
 import time
 import urllib.request
 
-import pytest
-
 from conftest import live, open_canvas
 from test_cli import CMD, cli, flow_files
 
@@ -133,8 +131,6 @@ def test_pin_on_text_then_outline_and_patch_on_its_container_updates_the_canvas(
 
 def test_delete_on_an_artboard_of_a_flow_removes_it_from_the_app_after_the_undo_window(env, anyfeedback_home, tmp_path):
     from playwright.sync_api import expect, sync_playwright
-    if not os.environ.get("ANYFEEDBACK_BIN"):
-        pytest.skip("flows kept in the app are in the Rust engine")
     (tmp_path / "p.html").write_text(PAGE, encoding="utf-8")
     c = cli(env, "open", "--title", "Orders", "--chat", "designer", "--label", "orders")["id"]
     a, b = (cli(env, "publish", "--canvas", c, "--label", n, "--file", str(tmp_path / "p.html"))["id"] for n in ("List", "Detail"))
