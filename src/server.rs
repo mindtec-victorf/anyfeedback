@@ -1721,13 +1721,14 @@ pub enum Claim {
 /// for as long as the caller keeps it, or `Claim::Theirs` with the port of the server that keeps the place. A holder that server.json records and that is not
 /// older than this program keeps the place. An older one is asked to stop (see `quit`) and waited for. A holder that is still
 /// there after `bound` (older and not stopping, or not answering) has its process ended when it is another process and an
-/// AnyFeedback one (see `is_anyfeedback`). Fails with `Conflict` when the lock is still held 10 s after `bound`.
+/// AnyFeedback one (see `is_anyfeedback`). The time it copies an older database (see `crate::cli::copying`), when it cannot answer yet, does not count, so its copy is never cut. Fails with `Conflict` when the lock is still held 10 s after `bound`.
 pub fn claim(dir: &Path, bound: Duration) -> Result<Claim> {
     std::fs::create_dir_all(dir)?;
     let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("engine.lock"))?;
-    let t0 = std::time::Instant::now();
+    let mut t0 = std::time::Instant::now();
     let (mut asked, mut ended) = (false, false);
     loop {
+        if crate::cli::copying(dir) { t0 = std::time::Instant::now(); }
         if lock.try_lock().is_ok() {
             std::fs::write(dir.join("engine.pid"), std::process::id().to_string())?;
             return Ok(Claim::Mine(lock));

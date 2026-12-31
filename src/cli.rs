@@ -655,7 +655,7 @@ fn reach() -> std::result::Result<String, String> {
 }
 
 /// Return whether the server of the state directory `dir` is copying its database before the first use by this version (see `Store::open`): the unfinished copy is there and something was written to it in the last 60 s.
-fn copying(dir: &Path) -> bool {
+pub fn copying(dir: &Path) -> bool {
     std::fs::metadata(dir.join("anyfeedback.db.bak-format.part")).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|d| d < Duration::from_secs(60)))
 }
 
