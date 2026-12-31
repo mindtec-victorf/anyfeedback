@@ -49,7 +49,9 @@ CREATE TABLE IF NOT EXISTS comments (
   id INTEGER PRIMARY KEY AUTOINCREMENT, canvas_id TEXT, artboard_id TEXT, parent_id INTEGER,
   number INTEGER, anchor TEXT, text TEXT, author TEXT, files TEXT DEFAULT '[]',
   state TEXT, claimed_by TEXT, claimed_at REAL, reason TEXT, created_at REAL, seq INTEGER DEFAULT 0, meta TEXT DEFAULT '{}', delivered_at REAL);
-CREATE INDEX IF NOT EXISTS comments_canvas ON comments(canvas_id);
+CREATE INDEX IF NOT EXISTS comments_on_canvas ON comments(canvas_id);
+DROP INDEX IF EXISTS comments_canvas;
+CREATE TABLE IF NOT EXISTS comments_canvas (closed INTEGER);
 CREATE INDEX IF NOT EXISTS comments_state ON comments(canvas_id, state, parent_id, created_at);
 CREATE INDEX IF NOT EXISTS comments_claimed ON comments(claimed_at) WHERE state='claimed';
 CREATE INDEX IF NOT EXISTS comments_parent ON comments(parent_id) WHERE parent_id IS NOT NULL;
@@ -322,9 +324,9 @@ pub fn review(canvas: &Value) -> Value {
     out
 }
 
-/// Turn the comments `rows` of an .anyc file into history: a top-level one that waited for an agent (open, claimed, being worked on or
-/// held) comes back answered, or resolved when it is a decision or a release, and loses the marks that would send it later (`stopped`
-/// and `rejected` in its meta); a question still waits for the person, and a closed one stays as it was. An empty anchor, meta or
+/// Turn the comments `rows` of an .anyc file into history: a top-level one that waited for an agent (open, claimed or being worked
+/// on) comes back answered, or resolved when it is a decision or a release, and loses the marks that would send it later (`stopped`
+/// and `rejected` in its meta); one the person kept without sending stays held, a question still waits for the person, and a closed one stays as it was. An empty anchor, meta or
 /// files becomes an empty object or list; fail with `Bad`, naming the comment, when one is not the JSON it must be.
 fn history(rows: &mut Rows) -> Result<()> {
     for c in rows.iter_mut() {
@@ -339,7 +341,7 @@ fn history(rows: &mut Rows) -> Result<()> {
         let state = s(c, "state");
         let state = if !c["parent_id"].is_null() { "reply" }
             else if ["asking", "review", "delivered", "failed", "answered", "resolved"].contains(&state.as_str()) { state.as_str() }
-            else if anchor["kind"] == "verdict" || anchor["kind"] == "release" { "resolved" } else { "answered" }.to_string();
+            else if anchor["kind"] == "verdict" || anchor["kind"] == "release" { "resolved" } else if state == "held" { "held" } else { "answered" }.to_string();
         for (k, v) in [("anchor", anchor.to_string()), ("files", files.to_string()), ("meta", meta.to_string()), ("state", state)] { c.insert(k.into(), Value::String(v)); }
     }
     Ok(())
@@ -485,7 +487,8 @@ impl Store {
     /// database is kept in WAL mode, and one in another mode is converted here; when the conversion is not possible now (another
     /// connection is using the database, or its disk has no shared memory), the database keeps its mode until a later open.
     /// A database of an earlier FORMAT is copied beside itself before anything in it changes (see `copy_before`). Fail, changing nothing, with `Copy` when that copy
-    /// cannot be made and with `Bad` when the database is of a later FORMAT, which a newer version of the program wrote.
+    /// cannot be made and with `Bad` when the database is of a later FORMAT, which a newer version of the program wrote. The empty table `comments_canvas` has the name of an index every version from 2.6
+    /// to 2.11.2 creates before anything else it changes: SQLite refuses it, so those versions, which read no FORMAT, cannot open the database.
     pub fn open(path: &Path) -> Result<Store> {
         if let Some(p) = path.parent() { std::fs::create_dir_all(p)?; }
         let mut st = Store { path: path.to_path_buf(), wal: false, flows: Mutex::new(HashMap::new()), turns: Mutex::default(), reader: Mutex::new(None), files: Mutex::new(None), heard: Mutex::new(HashMap::new()), troubles: Mutex::new(HashMap::new()), arrivals: Mutex::new(HashMap::new()) };
@@ -2700,8 +2703,9 @@ impl Store {
         Ok(json!({"id": comment_id, "canvas_id": c["canvas_id"]}))
     }
 
-    /// Mark comment `comment_id` as failed with `reason` and return it.
+    /// Mark comment `comment_id` as failed with `reason` and return it; fail, changing nothing, when the person sent an answer the agent did not receive (see `caught_up`).
     pub fn fail(&self, comment_id: i64, reason: &str) -> Result<Value> {
+        self.caught_up(comment_id)?;
         self.write("UPDATE comments SET state='failed', reason=? WHERE id=?", params![reason, comment_id])?;
         self.comment(comment_id)
     }
@@ -4758,6 +4762,34 @@ mod tests {
     }
 
     #[test]
+    fn a_version_that_reads_no_format_cannot_open_the_database() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-closed-{}", rand::random::<u64>()));
+        let path = dir.join("a.db");
+        let older = "CREATE INDEX IF NOT EXISTS comments_canvas ON comments(canvas_id)";
+        let shut = || { let c = Connection::open(&path).unwrap(); (c.execute_batch(older).is_err_and(|e| e.to_string().contains("comments_canvas")), c.query_row("SELECT COUNT(*) FROM pragma_index_info('comments_on_canvas')", [], |r| r.get::<_, i64>(0)).unwrap()) };
+        let cid = Store::open(&path).unwrap().create_canvas("Orders", "chat", "", "", false).unwrap()["id"].as_str().unwrap().to_string();
+        assert_eq!(shut(), (true, 1), "a new database");
+        for format in [0, FORMAT] {
+            Connection::open(&path).unwrap().execute_batch(&format!("DROP TABLE comments_canvas; DROP INDEX comments_on_canvas; {older}; PRAGMA user_version={format}")).unwrap();
+            assert_eq!(Store::open(&path).unwrap().get_canvas(&cid).unwrap()["title"], "Orders");
+            assert_eq!(shut(), (true, 1), "a database of format {format}");
+        }
+    }
+
+    #[test]
+    fn an_answer_the_agent_did_not_read_stops_it_from_failing_the_comment() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-failheard-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let cid = st.create_canvas("t", "chat", "", "", false).unwrap()["id"].as_str().unwrap().to_string();
+        let id = st.add_comment(&cid, None, &json!({"kind": "canvas"}), "blue", "Ana", false, &json!({})).unwrap()["id"].as_i64().unwrap();
+        st.claim(id, "chat").unwrap();
+        st.answer(id, "green", "Ana", false).unwrap();
+        assert!(matches!(st.fail(id, "no blue"), Err(Error::Conflict(m)) if m.contains("green")));
+        assert_eq!(st.comment(id).unwrap()["state"], "open");
+        assert_eq!(st.fail(id, "no green").unwrap()["state"], "failed");
+    }
+
+    #[test]
     fn deleting_for_good_leaves_no_picture_image_or_record_that_nobody_else_uses() {
         let home = std::env::temp_dir().join(format!("anyfeedback-gone-{}", rand::random::<u64>()));
         let st = Store::open(&home.join("a.db")).unwrap();
@@ -4804,13 +4836,14 @@ mod tests {
         let new = st.get_file(got["id"].as_str().unwrap()).unwrap()["canvases"][0]["id"].as_str().unwrap().to_string();
         let list = st.get_canvas(&new).unwrap()["comments"].clone();
         assert_eq!(list.as_array().unwrap().iter().map(|c| c["state"].as_str().unwrap()).collect::<Vec<_>>(),
-                   ["answered", "answered", "answered", "answered", "answered", "resolved", "asking", "resolved"]);
+                   ["answered", "answered", "answered", "held", "answered", "resolved", "asking", "resolved"]);
         assert!(release.is_i64() && list[0]["meta"] == json!({}));
         assert!(st.inbox("to", 0).unwrap().is_empty());
-        assert_eq!((st.release(&new, None).unwrap(), st.canvases_for_chat("to").unwrap()[0]["pending"].clone()), (0, json!(0)));
+        assert_eq!(st.canvases_for_chat("to").unwrap()[0]["pending"], json!(0));
+        assert_eq!(st.release(&new, None).unwrap(), 1);
         st.answer(list[0]["id"].as_i64().unwrap(), "yes, do it", "Ana", false).unwrap();
-        st.reopen_comment(list[3]["id"].as_i64().unwrap(), "").unwrap();
-        assert_eq!(st.inbox("to", 0).unwrap().iter().map(|i| i["text"].as_str().unwrap().to_string()).collect::<Vec<_>>(), ["n0", "n3"]);
+        st.reopen_comment(list[2]["id"].as_i64().unwrap(), "").unwrap();
+        assert_eq!(st.inbox("to", 0).unwrap().iter().map(|i| i["text"].as_str().unwrap().to_string()).collect::<std::collections::BTreeSet<_>>(), ["n0", "n2", "n3"].map(String::from).into());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
