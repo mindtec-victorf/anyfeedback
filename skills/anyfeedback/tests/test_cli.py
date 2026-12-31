@@ -802,7 +802,7 @@ def test_verify_compares_the_page_inside_the_approved_artboard_and_closes_the_de
     assert d["meta"]["kind"] == "divergence" and d["state"] == "asking"
     code, x = verify()
     assert code == 1 and x["divergences"] == [{"id": d["id"], "text": "Header: red is the new brand color", "state": "open"}]
-    req = urllib.request.Request(f"http://127.0.0.1:{port}/api/comments/{d['id']}/answer", data=json.dumps({"text": "Accept", "author": "Victor"}).encode(),
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/api/comments/{d['id']}/answer", data=json.dumps({"text": "Accept", "author": "Rui"}).encode(),
                                  headers={"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{port}"}, method="POST")
     urllib.request.urlopen(req, timeout=10)
     assert verify()[1]["divergences"][0]["state"] == "accepted"
