@@ -2,7 +2,7 @@
 
 `$RF` is the CLI set up in [SKILL.md](../SKILL.md).
 
-The flow skill has the verbs (`flow-add-edge`, `flow-add-decision`, `flow-add-variant`, `flow-add-node`…). They keep `flow.json`, which you read and write with `$RF flow-file --canvas <canvas> --path flow.json`:
+The flow skill has the verbs (`flow-add-edge`, `flow-add-decision`, `flow-add-variant`). They keep `flow.json`, which you read and write with `$RF flow-file --canvas <canvas> --path flow.json`:
 
 ```json
 { "version": 1, "title": "Import participants",
@@ -43,7 +43,7 @@ Where the flow splits on a condition, declare a decision instead of several arro
 
 Several arrows leaving one artboard, or arriving at one, start and end at points of their own along its border, so each can be followed.
 
-To explain how the back end works, add a `backend` section to the same flow.json. The canvas draws it on the page, beside the artboards when an arrow ties them and under them otherwise: each node a card, each wire a line, and `steps` a list with **Play**, which lights each step in turn. Write it whole with `flow-file`:
+To explain how a service or an architecture works, write a `backend` section in flow.json; `screens` may be empty (a complete file to start from is in the flow skill). The canvas draws it on the page, beside the artboards when an arrow ties them and under them otherwise: each node a card, each wire a line, and `steps` a list with **Play**, which lights each step in turn. Write it whole with `flow-file`:
 
 ```json
 "backend": {

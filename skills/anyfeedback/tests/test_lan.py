@@ -1,13 +1,10 @@
 import json
-import os
 import urllib.error
 import urllib.request
 
 import pytest
 
 from conftest import api
-
-pytestmark = pytest.mark.skipif(not os.environ.get("ANYFEEDBACK_BIN"), reason="the local network access is served by the Rust engine")
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):

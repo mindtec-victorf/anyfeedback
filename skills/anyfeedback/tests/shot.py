@@ -1,16 +1,9 @@
-import hashlib
 import os
 import shutil
-import subprocess
-import sys
 import struct
-import threading
+import sys
 import zlib
 from pathlib import Path
-from urllib.parse import quote
-
-_TURN = threading.Lock()
-
 
 def browser() -> Path | None:
     """Return the browser to run: the ANYFEEDBACK_CHROME path when set, otherwise the first Chrome, Chromium or Edge found in
@@ -27,48 +20,6 @@ def browser() -> Path | None:
     else:
         found += [Path(p) for p in (shutil.which(n) for n in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge")) if p]
     return next((p for p in found if p.is_file()), None)
-
-
-def shot(home: Path, url: str, w: int, h: int, out: Path) -> None:
-    """Take a PNG picture of `url` in a `w`x`h` px window (each clamped to 100-4000) and write it to `out`, waiting for the page
-    to load; one picture at a time, each giving up after 30 s. The browser keeps its profile in `home/chrome`, apart from the
-    person's own. Raises FileNotFoundError when no browser is installed and RuntimeError when the browser makes no picture."""
-    exe = browser()
-    if not exe:
-        raise FileNotFoundError("Chrome or Edge (set ANYFEEDBACK_CHROME)")
-    w, h = min(max(int(w), 100), 4000), min(max(int(h), 100), 4000)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    part = out.with_suffix(".part.png")
-    with _TURN:
-        part.unlink(missing_ok=True)
-        args = [str(exe), "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check", "--mute-audio",
-                f"--user-data-dir={home / 'chrome'}", f"--window-size={w},{h}", f"--screenshot={part}", url]
-        try:
-            subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
-        except subprocess.TimeoutExpired:
-            pass
-        if not part.is_file():
-            raise RuntimeError("the browser made no picture")
-        part.replace(out)
-
-
-def kept(home: Path, src: str, rev: str, w: int, h: int) -> Path:
-    """Return the file in `home/shots` that holds the picture of page `src` at revision `rev` in a `w`x`h` window, made or not."""
-    return home / "shots" / f"{hashlib.sha256(f'{src}{chr(10)}{rev}{chr(10)}{w}{chr(10)}{h}'.encode()).hexdigest()[:24]}.png"
-
-
-def cached(home: Path, port: int, src: str, rev: str, w: int, h: int, only: bool = False) -> Path:
-    """Return the cached picture of the local page `src` (a path starting with /a/ or /f/) at revision `rev` in a `w`x`h`
-    window, taking it from the server at `port` when it is not in `home/shots` yet. Raises ValueError for any other `src` and
-    FileNotFoundError, instead of taking it, with `only` or for a picture of a check (`/a/check/...`, see `kept`) that is gone."""
-    if not src.startswith(("/a/", "/f/")) or ".." in src or "//" in src:
-        raise ValueError("src must be a page of this server (/a/... or /f/...)")
-    out = kept(home, src, rev, w, h)
-    if not out.is_file():
-        if only or src.startswith("/a/check/"):
-            raise FileNotFoundError(src)
-        shot(home, f"http://127.0.0.1:{port}{src}?r={quote(rev, safe='')}", w, h, out)
-    return out
 
 
 def png_read(data: bytes) -> tuple[int, int, bytearray]:
