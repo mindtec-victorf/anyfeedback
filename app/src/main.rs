@@ -221,8 +221,8 @@ fn opening(copying: bool, failed: Option<&Error>, pt: bool) -> String {
         _ if copying => "Preparing your files for this version. It happens once and can take a few minutes.".into(),
         Some(Error::Copy { needs: Some(n), to, .. }) => {
             let (n, at) = (anyfeedback::gb(*n), to.parent().unwrap_or(to).display());
-            if pt { format!("Falta espaço no disco para preparar seus arquivos para esta versão. Deixe {} GB livres no disco de {at}. Nada foi alterado, e o AnyFeedback tenta de novo a cada 30 segundos.", n.replace('.', ",")) }
-            else { format!("There is not enough disk space to prepare your files for this version. Free up {n} GB on the disk of {at}. Nothing was changed, and AnyFeedback tries again every 30 seconds.") }
+            if pt { format!("Falta espaço no disco para preparar seus arquivos para esta versão. É preciso ter {} GB livres no disco de {at}. Nada foi alterado, e o AnyFeedback tenta de novo a cada 30 segundos.", n.replace('.', ",")) }
+            else { format!("There is not enough disk space to prepare your files for this version. It takes {n} GB free on the disk of {at}. Nothing was changed, and AnyFeedback tries again every 30 seconds.") }
         }
         Some(Error::Copy { why, .. }) if pt => format!("Não foi possível preparar seus arquivos para esta versão: {why}. Nada foi alterado, e o AnyFeedback tenta de novo a cada 30 segundos."),
         Some(Error::Copy { why, .. }) => format!("Your files could not be prepared for this version: {why}. Nothing was changed, and AnyFeedback tries again every 30 seconds."),
@@ -849,7 +849,7 @@ mod tests {
         assert_eq!((say(false, None, false), say(false, None, true)), ("Starting AnyFeedback…".into(), "Iniciando o AnyFeedback…".into()));
         assert!(say(true, Some(None), false).starts_with("Preparing your files") && say(true, None, true).starts_with("Preparando seus arquivos"));
         let full = Some(Some(2_345_000_000));
-        assert!(say(false, full, false).contains("2.2 GB on the disk of home.") && say(false, full, true).contains("2,2 GB livres no disco de home."));
+        assert!(say(false, full, false).contains("2.2 GB free on the disk of home.") && say(false, full, true).contains("2,2 GB livres no disco de home."));
         assert!(say(false, Some(None), false).contains("the copy stopped moving") && say(false, Some(None), true).starts_with("Não foi possível"));
         assert_eq!(opening(false, Some(&Error::Internal("x".into())), false), "Starting AnyFeedback…");
     }
