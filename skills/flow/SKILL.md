@@ -41,7 +41,7 @@ $RF open-canvas --canvas <canvas>   # shows it and prints its url
 
 - `kind`: request, server, service, queue, worker, db, external; inside a step, done, fail, wait. `step` N is the N-th item of `steps`, which **Play** lights in turn.
 - Write in the person's language, one card per part and at most 12 on a level. A card cuts a `title` over 16 characters and a `line` over 20: the rest goes in `gets`, `does` and `gives`, which a click opens, and the code behind the card in `source`.
-- `flow-file` is the check: `flow-check` and `outline` look only at screens and arrows. To look at the cards, `$RF shot --canvas <canvas> --out <file>.png`.
+- `flow-file` is the check: shorten each text its `warnings` name (`cut-text: card <id>: ...`) and write the file again before you show it. To look at the cards, `$RF shot --canvas <canvas> --out <file>.png`.
 - On a canvas that has screens, save the file with `--out <temp folder>/flow.json`, add `backend` and write it back with `--from`.
 - Cards inside a card, AND and OR, icons, placing and what changed: the anyfeedback skill, references/flow.md.
 - In the chat, give the link and two or three lines with the main path, not the diagram again in text.

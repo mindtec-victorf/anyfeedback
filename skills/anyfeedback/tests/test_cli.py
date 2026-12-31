@@ -1659,6 +1659,12 @@ def test_flow_file_reads_and_writes_one_file_of_the_flow_and_refuses_an_invalid_
     flow.write_text(json.dumps(data), encoding="utf-8")
     r = subprocess.run([*CMD, "flow-file", "--canvas", c, "--path", "flow.json", "--from", str(flow)], env=env, capture_output=True, text=True, timeout=20)
     assert r.returncode == 1 and "nowhere" in r.stderr
+    data["edges"], data["backend"] = [], {"nodes": [{"id": "api", "title": "Orders API", "line": "Takes the stock and writes the order"}]}
+    flow.write_text(json.dumps(data), encoding="utf-8")
+    told = ['cut-text: card api: line "Takes the stock and writes the order" has 36 characters, about 20 fit']
+    assert _run(env, "flow-file", "--canvas", c, "--path", "flow.json", "--from", str(flow))["warnings"] == told
+    checked = _run(env, "flow-check", "--canvas", c)
+    assert (checked["nodes"], checked["wires"], checked["steps"], checked["warnings"]) == (1, 0, 0, told)
     cli(env, "flow-file", "--canvas", c, "--path", "shared/a.css", "--delete")
     held = flow_files(anyfeedback_home, c)
     assert "shared/a.css" not in held and json.loads(held["flow.json"])["screens"][0]["label"] == "Start"

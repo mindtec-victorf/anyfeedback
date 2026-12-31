@@ -4326,6 +4326,27 @@ def test_an_empty_canvas_and_a_stopped_server_say_what_to_do(browser, base):
     page.close()
 
 
+def test_a_pin_over_the_empty_canvas_text_takes_the_click_and_the_buttons_keep_theirs(browser, base):
+    c = api(base, "POST", "/api/canvas", {"title": "Nothing", "chat_id": "chat-pin", "chat_label": "p", "new_file": True})["id"]
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    page.goto(f"{base}/c/{c}")
+    page.locator("#empty button", has_text="Ask the agent").click()
+    page.locator(".bp-send textarea").fill("Draw a login page")
+    page.keyboard.press("Enter")
+    pin = page.locator(".canvas-pin")
+    expect(pin).to_have_count(1)
+    page.wait_for_timeout(800)
+    a, b = pin.bounding_box(), page.locator("#empty").bounding_box()
+    x, y = a["x"] + a["width"] / 2, a["y"] + a["height"] / 2
+    assert b["x"] < x < b["x"] + b["width"] and b["y"] < y < b["y"] + b["height"]
+    page.mouse.click(x, y)
+    expect(page.locator(".thread")).to_be_visible()
+    page.keyboard.press("Escape")
+    page.locator("#empty button", has_text="Import pages").click()
+    expect(page.locator("#bp textarea")).to_have_value("Import the pages of my running system.")
+    page.close()
+
+
 def test_comments_kept_for_an_absent_agent_show_the_banner(browser, base):
     c = api(base, "POST", "/api/canvas", {"title": "Away", "chat_id": "chat-away", "chat_label": "p", "new_file": True})["id"]
     a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "A", "html": PAGE_A})["id"]
