@@ -370,10 +370,10 @@ def test_check_lists_the_addresses_a_screen_still_loads(env: dict, tmp_path: Pat
 
 
 @needs_bin
-def test_mcp_lists_the_flow_verbs() -> None:
-    req = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}) + "\n"
+def test_mcp_tells_the_flow_verbs() -> None:
+    req = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "verbs"}}) + "\n"
     r = subprocess.run([BIN, "mcp"], input=req, capture_output=True, text=True, encoding="utf-8", timeout=30)
-    names = {t["name"] for t in json.loads(r.stdout.splitlines()[0])["result"]["tools"]}
+    names = {t.split("(")[0] for t in json.loads(r.stdout.splitlines()[0])["result"]["content"][0]["text"].splitlines()}
     assert {"flow_init", "flow_import", "flow_add_screen", "flow_add_variant", "flow_add_edge", "flow_add_decision", "flow_add_node",
             "flow_add_wire", "flow_add_step", "flow_refresh", "flow_check", "flow_extract_parts"} <= names
 
