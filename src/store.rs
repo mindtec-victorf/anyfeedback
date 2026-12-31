@@ -2536,8 +2536,8 @@ impl Store {
     }
 
     /// Add a reply from a person to the top-level comment `comment_id` and return it. With `held` the comment waits with the
-    /// held comments until they are released (see `release`); otherwise it goes back to the chat inbox with its whole thread,
-    /// unless it is held already. `imgs` (see `images`) are written in the same transaction as the reply and before the comment
+    /// held comments until they are released (see `release`); otherwise it goes back to the chat inbox with its whole thread, the replies held on it
+    /// included, unless the person stopped it (see `stop`), which only a release undoes. `imgs` (see `images`) are written in the same transaction as the reply and before the comment
     /// returns to the inbox, so its thread never reaches the inbox showing the reply without them. Fails with `Bad` when
     /// `comment_id` is itself a reply. `key` names this sending: the same one again changes nothing and returns the reply it made
     /// the first time.
@@ -2551,8 +2551,11 @@ impl Store {
         if let Some(id) = sent_as(&tx, key)? { return self.comment(id); }
         let id = insert_reply(&tx, &parent, text, author, "[]", key)?;
         self.attach_rows(&tx, id, imgs)?;
-        if held { tx.execute("UPDATE comments SET state='held' WHERE id=?", params![comment_id])?; }
-        else if parent["state"] != "held" { reopen_rows(&tx, "id=?", vec![Sql::Integer(comment_id)])?; }
+        if held {
+            tx.execute("UPDATE comments SET state='held' WHERE id=?", params![comment_id])?;
+            if !parent["delivered_at"].is_null() { tx.execute("INSERT OR IGNORE INTO meta SELECT 'heard:'||?1, COALESCE(MAX(id),0) FROM comments WHERE parent_id=?1 AND id<>?2", params![comment_id, id])?; }
+        }
+        else if parent["state"] != "held" || parent["meta"]["stopped"] != 1 { reopen_rows(&tx, "id=?", vec![Sql::Integer(comment_id)])?; }
         tx.commit()?;
         self.comment(id)
     }
@@ -2657,18 +2660,22 @@ impl Store {
     }
 
     /// Return comment `comment_id` when the agent received every reply the person sent on it, in its inbox or on claiming it; otherwise fail with `Conflict`,
-    /// whose message has the text and the image files of the ones it did not, which counts as receiving them. A reply the person still holds (see `release`) is not
-    /// sent, so it stops nothing. Fail with `NotFound` for an unknown comment.
+    /// whose message has the text and the image files of the ones it did not, which counts as receiving them. While the person still holds the comment (see `answer_with`), the message has
+    /// no text of theirs and tells the agent to wait, or to leave the comment when the person stopped it (see `stop`), and the replies stay to be received. Fail with `NotFound` for an unknown comment.
     pub fn caught_up(&self, comment_id: i64) -> Result<Value> {
         let c = self.comment(comment_id)?;
-        if c["state"] == "held" { return Ok(c); }
         let from = self.all("SELECT CAST(v AS INTEGER) n FROM meta WHERE k='heard:'||?", params![comment_id])?.first().and_then(|r| r["n"].as_i64())
             .unwrap_or(if c["delivered_at"].is_null() { 0 } else { i64::MAX });
-        let new = self.all("SELECT id, text FROM comments WHERE parent_id=? AND id>? AND author<>'agent' ORDER BY id", params![comment_id, from])?.iter().map(|r| {
+        let unread = self.all("SELECT id, text FROM comments WHERE parent_id=? AND id>? AND author<>'agent' ORDER BY id", params![comment_id, from])?;
+        if unread.is_empty() { return Ok(c); }
+        if c["state"] == "held" {
+            Store::not_stopped(&c)?;
+            return Err(Error::Conflict(format!("the person is still writing on comment {comment_id}, so nothing was closed. Wait: it comes back to your inbox when they send it")));
+        }
+        let new = unread.iter().map(|r| {
             let images: Vec<String> = self.images_of(r["id"].as_i64().unwrap_or(0))?.as_array().into_iter().flatten().filter_map(|i| i["path"].as_str().map(|p| format!("image {p}"))).collect();
             Ok(std::iter::once(s(r, "text")).chain(images).collect::<Vec<_>>().join("\n"))
         }).collect::<Result<Vec<_>>>()?;
-        if new.is_empty() { return Ok(c); }
         self.heard_all(comment_id)?;
         Err(Error::Conflict(format!("the person answered comment {comment_id} and you had not read it, so nothing was closed. They wrote: {}. Do what it asks, then run this again", json!(new.join("\n")))))
     }
@@ -2693,7 +2700,7 @@ impl Store {
 
     /// Put the top-level comment `comment_id` in `state` and return it, after posting `text` as an agent reply when it is not
     /// empty: "doing" while the agent works on it, "delivered" once its artboard may be delivered (see `require_delivery`),
-    /// "review" when it waits for the person to check it, neither with an answer of the person the agent did not receive (see `caught_up`). Marking it doing is a sign of life, as `set_step` is. The state stays until it changes again, the agent reopens it or the
+    /// "review" when it waits for the person to check it, neither with an answer of the person the agent did not receive, and none of the three with one the person still holds (see `caught_up`). Marking it doing is a sign of life, as `set_step` is. The state stays until it changes again, the agent reopens it or the
     /// person replies. Fail with `Bad` for another state, a reply, or "delivered" without proof (a comment with no artboard never
     /// has one), `Conflict` for "doing" on a comment the person stopped (see `stop`), and `NotFound` for an unknown comment.
     pub fn set_comment_state(&self, comment_id: i64, state: &str, text: &str) -> Result<Value> {
@@ -2701,7 +2708,8 @@ impl Store {
         if !["doing", "delivered", "review"].contains(&state) || !c["parent_id"].is_null() {
             return Err(Error::Bad(format!("comment {comment_id}: state must be doing, delivered or review")));
         }
-        if state == "doing" { Store::not_stopped(&c)?; } else { self.caught_up(comment_id)?; }
+        if state == "doing" { Store::not_stopped(&c)?; }
+        if state != "doing" || c["state"] == "held" { self.caught_up(comment_id)?; }
         if state == "delivered" {
             let art = c["artboard_id"].as_str().map(|a| self.ref_of(c["canvas_id"].as_str().unwrap_or(""), a)).transpose()?;
             self.require_delivery(art.as_deref(), &format!("comment {comment_id}"))?;
@@ -2767,7 +2775,7 @@ impl Store {
         Ok(json!({"id": comment_id, "canvas_id": c["canvas_id"]}))
     }
 
-    /// Mark comment `comment_id` as failed with `reason` and return it; fail, changing nothing, when the person sent an answer the agent did not receive (see `caught_up`).
+    /// Mark comment `comment_id` as failed with `reason` and return it; fail, changing nothing, when the person sent or still holds an answer the agent did not receive (see `caught_up`).
     pub fn fail(&self, comment_id: i64, reason: &str) -> Result<Value> {
         self.caught_up(comment_id)?;
         self.write("UPDATE comments SET state='failed', reason=? WHERE id=?", params![reason, comment_id])?;
@@ -4507,9 +4515,50 @@ mod tests {
         st.deliver(&[id]).unwrap();
         assert!(st.caught_up(id).is_ok());
         st.answer(id, "kept for later", "Ana", true).unwrap();
-        assert!(st.caught_up(id).is_ok());
+        assert!(matches!(st.caught_up(id), Err(Error::Conflict(m)) if m.contains("still writing") && !m.contains("kept for later")));
         st.release(&cid, None).unwrap();
         assert!(matches!(st.caught_up(id), Err(Error::Conflict(m)) if m.contains("kept for later")));
+    }
+
+    #[test]
+    fn a_reply_sent_on_a_held_comment_sends_it_whole_unless_the_person_stopped_it() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-sendheld-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let cid = st.create_canvas("t", "chat", "", "", false).unwrap()["id"].as_str().unwrap().to_string();
+        let id = st.add_comment(&cid, None, &json!({}), "bigger", "Ana", false, &json!({})).unwrap()["id"].as_i64().unwrap();
+        st.answer(id, "and blue", "Ana", true).unwrap();
+        assert!(st.inbox("chat", 0).unwrap().is_empty());
+        st.answer(id, "now", "Ana", false).unwrap();
+        let got = st.inbox("chat", 0).unwrap();
+        assert_eq!(got[0]["thread"].as_array().unwrap().iter().map(|r| r["text"].as_str().unwrap()).collect::<Vec<_>>(), ["and blue", "now"]);
+        st.claim(id, "chat").unwrap();
+        st.stop(id).unwrap();
+        st.answer(id, "why", "Ana", false).unwrap();
+        assert_eq!(st.comment(id).unwrap()["state"], "held");
+        assert!(matches!(st.fail(id, "x"), Err(Error::Conflict(m)) if m.contains("stopped") && !m.contains("why")));
+        assert_eq!((st.release(&cid, None).unwrap(), st.inbox("chat", 0).unwrap()[0]["thread"][2]["text"].clone()), (1, json!("why")));
+    }
+
+    #[test]
+    fn a_reply_the_person_still_holds_stops_the_closing_until_the_agent_reads_it() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-holds-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("a.db")).unwrap();
+        let cid = st.create_canvas("t", "chat", "", "", false).unwrap()["id"].as_str().unwrap().to_string();
+        for received in [true, false] {
+            let id = st.add_comment(&cid, None, &json!({}), "bigger", "Ana", false, &json!({})).unwrap()["id"].as_i64().unwrap();
+            if received { st.deliver(&[id]).unwrap(); }
+            st.claim(id, "chat").unwrap();
+            st.answer(id, "secret", "Ana", true).unwrap();
+            for _ in 0..2 {
+                for r in [st.caught_up(id), st.fail(id, "x"), st.set_comment_state(id, "review", "done"), st.set_comment_state(id, "doing", "")] {
+                    assert!(matches!(r, Err(Error::Conflict(m)) if m.contains("still writing") && !m.contains("secret")));
+                }
+            }
+            assert_eq!((st.comment(id).unwrap()["state"].clone(), st.release(&cid, None).unwrap()), (json!("held"), 1));
+            assert!(matches!(st.fail(id, "x"), Err(Error::Conflict(m)) if m.contains("secret")));
+            assert_eq!(st.inbox("chat", 0).unwrap().iter().find(|i| i["id"] == id).unwrap()["thread"][0]["text"], "secret");
+            assert_eq!(st.fail(id, "x").unwrap()["state"], "failed");
+        }
     }
 
     #[test]

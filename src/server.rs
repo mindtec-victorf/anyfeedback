@@ -950,7 +950,7 @@ impl App {
             if m[1] == "resolve" && b["agent"] == true { st.caught_up(cid)?; }
             if m[1] == "answer" || m[1] == "reopen" { st.not_in_trash(st.comment(cid)?["canvas_id"].as_str().unwrap_or(""))?; }
             let mut r = match m[1] {
-                "answer" => st.answer_with(cid, &need(b, "text")?, &cut(&text(b, "author"), 80), b.get("held").is_some_and(|v| v.as_bool() == Some(true)), &imgs, some(b, "key").as_deref())?,
+                "answer" => st.answer_with(cid, &need(b, "text")?, &cut(&text(b, "author"), 80), b["held"] == true || (b["lan"] == true && st.comment(cid)?["state"] == "held"), &imgs, some(b, "key").as_deref())?,
                 "claim" => st.claim(cid, &text(b, "chat_id"))?,
                 "step" => st.set_step(cid, &text(b, "text"))?,
                 "reply" => st.reply(cid, &need(b, "text")?, b.get("files").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]))?,
@@ -1278,6 +1278,7 @@ async fn serve(app: Arc<App>, req: Request, nets: &[String], lan: Option<IpAddr>
         if let Some(ip) = lan {
             if !from_person(&mut b) { return js(403, &json!({"error": "not allowed from the local network"})); }
             if let Some(d) = app.lan.lock().unwrap_or_else(|e| e.into_inner()).as_mut().and_then(|l| l.allowed.get_mut(&ip)) { d.sign(&mut b); }
+            if let (true, Some(o)) = (path.ends_with("/answer"), b.as_object_mut()) { o.insert("lan".into(), json!(true)); }
         }
         let a = app.clone();
         return tokio::task::spawn_blocking(move || counted("POST", &path, || match a.post(&path, &b) { Ok(v) => js(200, &v), Err(e) => fail(e) }))
@@ -1376,7 +1377,7 @@ async fn inbox(app: Arc<App>, q: &str) -> Resp {
 /// The access ends by itself at its deadline (see `lan_expire`), and the key with it.
 /// A link carrying the key (`?k=<key>`) stores the key in the `afk` cookie until then, admits the address of the device and redirects
 /// to the same address without the key; afterwards the cookie or the admitted address lets the requests of `lan_allows` through
-/// to `serve`, whose writes are those of a person (see `from_person`), under the one name of the device (see `Device::sign`), and within its limit of requests, over which it gets 429 with `Retry-After`. Anything else gets 403. For an admitted device, screen
+/// to `serve`, whose writes are those of a person (see `from_person`), under the one name of the device (see `Device::sign`), a reply sending nothing the person at the computer held, and within its limit of requests, over which it gets 429 with `Retry-After`. Anything else gets 403. For an admitted device, screen
 /// pages (`/a/`, `/f/`) come with their addresses of sites on this computer turned into `/lh/` paths, so screens styled from
 /// `localhost` look the same, and a GET of `/lh/<port>/<path>` is forwarded to the site on that port of this computer only when a
 /// screen served here named it (never the ports of this server), and comes in a sandbox, so its scripts reach nothing of this server.
@@ -1950,7 +1951,7 @@ mod claim_tests {
 mod lan_tests {
     use super::*;
 
-    /// A phone that opens the link with the key gets in until the deadline, writes under its first name, is told to wait past its limit, and gets the pages of a site of this computer in a sandbox.
+    /// A phone that opens the link with the key gets in until the deadline, writes under its first name, sends nothing that was held here, is told to wait past its limit, and gets the pages of a site of this computer in a sandbox.
     #[test]
     fn a_phone_gets_in_with_the_key_and_stays_within_its_name_its_limit_and_its_sandbox() {
         let site = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -1979,7 +1980,13 @@ mod lan_tests {
             assert_eq!((page.status().as_u16(), page.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap()), (200, "sandbox allow-scripts"));
             for name in ["Ana", "Rui"] { assert_eq!(ask(9, "POST", &format!("/api/canvas/{cid}/comments"), json!({"text": "x", "author": name})).await.status(), 200); }
             assert!(app.store.get_canvas(&cid).unwrap()["comments"].as_array().unwrap().iter().all(|c| c["author"] == "Ana"));
-            for _ in 2..LAN_WRITES { ask(9, "POST", "/api/comments/0/resolve", json!({})).await; }
+            let id = app.store.get_canvas(&cid).unwrap()["comments"][0]["id"].as_i64().unwrap();
+            app.store.answer(id, "later", "Bia", true).unwrap();
+            assert_eq!(ask(9, "POST", &format!("/api/comments/{id}/answer"), json!({"text": "go", "held": false, "lan": false})).await.status(), 200);
+            assert_eq!(app.store.comment(id).unwrap()["state"], "held");
+            app.post(&format!("/api/comments/{id}/answer"), &json!({"text": "now", "author": "Bia"})).unwrap();
+            assert_eq!(app.store.comment(id).unwrap()["state"], "open");
+            for _ in 3..LAN_WRITES { ask(9, "POST", "/api/comments/0/resolve", json!({})).await; }
             let r = ask(9, "POST", &format!("/api/canvas/{cid}/comments"), json!({"text": "x"})).await;
             assert!(r.status() == 429 && r.headers().contains_key(header::RETRY_AFTER));
             assert_eq!(ask(9, "GET", "/api/files", Value::Null).await.status(), 200, "reading has a limit of its own");
