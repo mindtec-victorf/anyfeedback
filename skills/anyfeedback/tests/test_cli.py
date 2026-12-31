@@ -19,7 +19,6 @@ CMD = [BIN]
 
 
 def cli(env, *args):
-    """Return the JSON a verb prints; a canvas made by create-canvas becomes one of loose artboards (see `client.loosen`), and `open` makes a flow."""
     r = subprocess.run([*CMD, *args], env=env, capture_output=True, text=True, encoding="utf-8", timeout=20)
     assert r.returncode == 0, r.stderr
     out = json.loads(r.stdout)
@@ -534,7 +533,6 @@ def test_export_tells_the_size_of_the_anyc_on_the_cli_and_the_mcp(env, tmp_path)
 
 
 def test_mcp_lists_the_daily_tools_and_runs_every_verb(env):
-    """The list has the daily verbs, `verbs` and `run`; a verb outside it still runs by its own name and through `run`, and a bad line does not end the server."""
     lines = [
         {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
         {"jsonrpc": "2.0", "method": "notifications/initialized"},

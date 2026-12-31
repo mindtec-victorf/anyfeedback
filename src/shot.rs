@@ -20,7 +20,6 @@ static LIVE_GPU: Mutex<Option<(u16, String, Instant)>> = Mutex::new(None);
 static CLOSER: std::sync::Once = std::sync::Once::new();
 const IDLE: Duration = Duration::from_secs(120);
 
-/// Script every tab opened here runs before the page's own, see the file.
 const CALM: &str = include_str!("calm.js");
 
 struct Ws(TcpStream);
@@ -148,8 +147,6 @@ fn kept(slot: &Mutex<Option<(u16, String, Instant)>>, exe: &Path, dir: &Path, ex
     Ok((port, path))
 }
 
-/// Most memory one process of a browser started here may hold, in bytes. Only Windows holds it to that: a tab that asks for more ends,
-/// and the browser and its other tabs go on.
 #[cfg(windows)]
 const TAB_MEMORY: usize = 2 << 30;
 
@@ -506,7 +503,6 @@ pub fn trim(home: &Path, most: u64) {
     }
 }
 
-/// Most bytes of pictures kept in `home/shots`.
 pub const SHOTS_MOST: u64 = 1 << 30;
 
 /// Return the file in `home/shots` that holds the picture of the local page `src` (see `page_src`) at revision

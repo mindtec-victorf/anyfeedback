@@ -1,10 +1,3 @@
-/**
- * Keep Chrome from a layout loop without end, which takes memory until the computer has none left, on a page where an `<svg>` inside
- * another has a `filter` of its own and sits in a box that scrolls (`overflow` auto or scroll). Those, and until the page loads every
- * `<svg>` inside another, draw past their edge, which avoids it; every other page is drawn as it is. The page is looked at when it
- * loads, when the window changes size and when an element, a `class` or a `style` changes. An `<svg>` in a shadow tree, and one that
- * gets into that place by another way (another attribute, `:hover`), is left as it is.
- */
 (() => {
   const sheet = new CSSStyleSheet();
   sheet.replaceSync("svg svg { overflow: visible !important }");

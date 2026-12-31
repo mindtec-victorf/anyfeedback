@@ -1,10 +1,3 @@
-//! Compressed storage of the text the database keeps: the `html` of artboards and versions and the files of a flow in
-//! `flow_data`, told apart there by its `size` column. A stored value is one of three forms: the text itself; a zstd frame of
-//! it; or `MARK`, the sha256 of a base and a zstd frame that takes that base as its prefix. A base is its own copy of one page,
-//! in the table `bases`, compressed alone: it is never a row a person edits and never depends on another base, and the
-//! triggers of `crate::store` drop it in the transaction that removes the last row naming it. Nothing decompressed is written
-//! to disk.
-
 use rusqlite::functions::{Context, FunctionFlags};
 use rusqlite::types::{Value, ValueRef};
 use rusqlite::{params, Connection, Error, OptionalExtension};
@@ -15,10 +8,8 @@ use zstd::zstd_safe::{self, CCtx, CParameter, DCtx};
 const LEVEL: i32 = 3;
 const MARK: &[u8; 4] = b"AFB1";
 const HEAD: usize = MARK.len() + 32;
-/// Fewest bytes worth compressing.
 pub const FLOOR: usize = 1024;
 
-/// The last base read by one connection: its sha256 and its bytes.
 type Last = Mutex<Option<(Vec<u8>, Vec<u8>)>>;
 
 fn failed(text: impl ToString) -> Error {
@@ -57,6 +48,10 @@ fn whole(z: &[u8], prefix: &[u8]) -> rusqlite::Result<Vec<u8>> {
     Ok(out)
 }
 
+/// Compress what the database keeps: the `html` of artboards and versions and the files of a flow in `flow_data`, told apart there by its `size`
+/// column. A stored value is one of three forms: the data itself; a zstd frame of it; or `MARK`, the sha256 of a base and a zstd frame that takes that
+/// base as its prefix. A base is its own copy of one page in the table `bases`, compressed alone; it never depends on another base, and the triggers
+/// of `crate::store` drop it in the transaction that removes the last row naming it.
 /// Return the value to store for `data`, a page or flow file of canvas `canvas`, or None when it is to be stored as it is:
 /// `data` under FLOOR bytes, or one that compression would not take a tenth off, as pictures, videos and fonts. The value
 /// takes the newest base of the canvas as its prefix; when there is none, or the result is over a sixteenth of `data`, `data`

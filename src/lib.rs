@@ -30,7 +30,6 @@ pub enum Error {
     Conflict(String),
     TooLarge,
     Internal(String),
-    /// The database could not be copied to `to` before a newer format changes it, because of `why`; `needs` is how many bytes the copy takes when the disk has no room for it.
     Copy { needs: Option<u64>, to: std::path::PathBuf, why: String },
     Limit { kind: &'static str, max: u64, value: u64 },
 }

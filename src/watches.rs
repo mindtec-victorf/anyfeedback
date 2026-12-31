@@ -1,8 +1,5 @@
-//! Ending the `watch` processes of a Windows command that is about to be replaced by the installer.
-
 use std::path::Path;
 
-/// First version whose `watch` moves to the updated server by itself.
 const FOLLOWS_UPDATES: &str = "2.9.3";
 
 /// Return whether the command line `line` runs the `watch` verb of an `anyfeedback` program, quoted or not.

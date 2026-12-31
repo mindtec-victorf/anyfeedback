@@ -77,14 +77,10 @@ struct Lan {
     task: tokio::task::JoinHandle<()>,
 }
 
-/// What the local network access knows of a device it admitted: the name its person writes with, empty until one is given, and what it asked for in the minute that began at `since`.
 struct Device { name: String, since: Instant, reads: u32, writes: u32 }
 
-/// How long the local network access stays on, in seconds: 8 hours, a day of work.
 const LAN_TTL: f64 = 8.0 * 3600.0;
-/// Most reads of one device in a minute: twice what the largest page (120 artboards) asks for when it opens, with its pictures and their files.
 const LAN_READS: u32 = 3000;
-/// Most writes of one device in a minute: one a second, more than a person does by hand.
 const LAN_WRITES: u32 = 60;
 
 impl Device {
@@ -2030,7 +2026,7 @@ mod lan_tests {
     /// The ports a phone may reach are the ones the screen it was given names.
     #[tokio::test]
     async fn a_screen_opens_only_the_sites_it_names() {
-        let page = r#"<link href="http://localhost:5173/a.css"><img src="//127.0.0.1:8010/i.png"><p>port 3306</p>"#;
+        let page = "<link href=\"http://localhost:5173/a.css\"><img src=\"//127.0.0.1:8010/i.png\"><p>port 3306</p>";
         let (r, sites) = localize(send(200, page.as_bytes().to_vec(), "text/html; charset=utf-8", None)).await;
         assert_eq!((r.status().as_u16(), sites), (200, vec![5173, 8010]));
         assert!(localize(send(200, b"http://localhost:9".to_vec(), "image/png", None)).await.1.is_empty());

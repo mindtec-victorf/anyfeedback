@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 class Conflict(Exception):
-    """The server answered 409."""
+    pass
 
 
 def loosen(home: Path, canvas: str) -> None:

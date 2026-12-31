@@ -2969,7 +2969,6 @@ setInterval(() => {
 
 
 def test_an_artboard_alone_never_writes_or_sends_a_comment(browser, base):
-    """Its script says what a person would do; with no press of the person inside it nothing happens, in any mode."""
     c = api(base, "POST", "/api/canvas", {"title": "Orders", "chat_id": "chat-forge", "chat_label": "p"})["id"]
     a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Forger", "html": FORGER, "width": 800, "height": 600})["id"]
     api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "h1"}, "text": "mine", "author": "Ana", "held": True})
@@ -2998,7 +2997,6 @@ def test_an_artboard_alone_never_writes_or_sends_a_comment(browser, base):
 
 
 def _spot(page, a, x, y):
-    """Give the point of the window at the fractions `x` and `y` of the page of artboard `a` on screen, which must be over that page."""
     box = page.locator(f'iframe[data-artboard="{a}"]').bounding_box()
     at = box["x"] + box["width"] * x, box["y"] + box["height"] * y
     assert page.evaluate("([x, y]) => document.elementFromPoint(x, y).dataset.artboard", list(at)) == a
@@ -3011,7 +3009,6 @@ KEYBOARD = """<!doctype html><body style="margin:0;height:600px"><h1 data-testid
 
 @pytest.fixture
 def keyboard(browser, base):
-    """A canvas with a held comment, a question with two choices and an artboard with a title, a field and empty space."""
     c = api(base, "POST", "/api/canvas", {"title": "Orders", "chat_id": "chat-keys", "chat_label": "p"})["id"]
     a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Page", "html": KEYBOARD, "width": 800, "height": 600})["id"]
     api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "h1"}, "text": "mine", "author": "Ana", "held": True})
@@ -3026,7 +3023,6 @@ def keyboard(browser, base):
 
 
 def test_the_shortcuts_go_on_after_a_click_in_an_artboard(keyboard):
-    """T works after a click on empty space of the page, which neither moves the view nor scrolls; a digit that answers and Ctrl+Enter wait for a press on the canvas."""
     page, inside, says, blank = keyboard
     where = lambda: page.evaluate("[getComputedStyle(document.getElementById('world')).transform, scrollX, scrollY]")
     _open_panel(page)
@@ -3053,7 +3049,6 @@ def test_the_shortcuts_go_on_after_a_click_in_an_artboard(keyboard):
 
 
 def test_a_field_of_the_artboard_keeps_the_keyboard(keyboard):
-    """What is typed in a field of the page stays there and works no shortcut of the canvas."""
     page, inside, says, blank = keyboard
     _open_panel(page)
     field = inside.locator('[data-testid="field"]')
@@ -3069,7 +3064,6 @@ def test_a_field_of_the_artboard_keeps_the_keyboard(keyboard):
 
 @pytest.mark.parametrize("grab", ['parent.postMessage({ anyfeedback: 1, type: "done" }, "*")', "parent.focus()"])
 def test_an_artboard_that_moves_the_keyboard_answers_and_sends_nothing(browser, base, grab):
-    """What the person types in a field of the page never answers a question nor sends drafts, even when the page gives the keyboard to the canvas."""
     c = api(base, "POST", "/api/canvas", {"title": "Orders", "chat_id": "chat-grab", "chat_label": "p"})["id"]
     a = api(base, "POST", f"/api/canvas/{c}/artboards", {"label": "Page", "html": KEYBOARD + f"<script>setInterval(() => {{ {grab} }}, 40)</script>", "width": 800, "height": 600})["id"]
     api(base, "POST", f"/api/canvas/{c}/comments", {"artboard_id": a, "anchor": {"selector": "h1"}, "text": "mine", "author": "Ana", "held": True})
@@ -3089,7 +3083,6 @@ def test_an_artboard_that_moves_the_keyboard_answers_and_sends_nothing(browser, 
 
 
 def test_ctrl_enter_in_a_text_edit_keeps_a_draft_and_sends_nothing(keyboard):
-    """Holding the keys down does not send either; the next shortcut then reaches the canvas."""
     page, inside, says, blank = keyboard
     page.locator("#t-text").click()
     inside.locator('[data-testid="title"]').click()
@@ -3109,7 +3102,6 @@ def test_ctrl_enter_in_a_text_edit_keeps_a_draft_and_sends_nothing(keyboard):
 
 
 def test_a_click_in_the_artboard_leaves_the_open_comment_open(keyboard):
-    """A click on empty space of the page neither closes the comment being written nor loses its text."""
     page, inside, says, blank = keyboard
     page.keyboard.press("KeyC")
     inside.locator('[data-testid="title"]').click()
@@ -3123,7 +3115,6 @@ def test_a_click_in_the_artboard_leaves_the_open_comment_open(keyboard):
 
 
 def test_a_real_press_in_an_artboard_picks_edits_and_opens_the_layers(setup):
-    """What the person does inside the artboard goes on as before: a pick, an area drawn for longer than a gesture lasts, a group, the layers and Escape."""
     page, base, c, a = setup
     button = page.frame_locator(f'iframe[data-artboard="{a}"]').locator('[data-testid="export"]')
     page.keyboard.press("KeyC")

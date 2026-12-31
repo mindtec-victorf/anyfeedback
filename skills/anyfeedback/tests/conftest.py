@@ -99,7 +99,6 @@ def open_canvas(page, url):
 
 
 def api(base, method, path, body=None):
-    """Return the JSON answer of the server at `base`; a canvas created at /api/canvas becomes one of loose artboards (see `client.loosen`)."""
     import json
     import urllib.request
     data = json.dumps(body).encode() if body is not None else None

@@ -265,7 +265,6 @@ fn erase(db: &Connection, id: &str) -> Result<Vec<String>> {
     Ok(gone)
 }
 
-/// The number, kept as the `user_version` of the database, of the format this version reads and writes.
 const FORMAT: i64 = 2;
 
 /// Return how many bytes this user may still write on the disk of the folder `dir`, or None when the system does not say.
@@ -288,8 +287,6 @@ fn room(dir: &Path) -> Option<u64> {
     ok.then(|| s.f_bavail as u64 * s.f_frsize as u64)
 }
 
-/// Index, on each column that holds stored pages (see `crate::squeeze`), the base each names, and drop a base in the
-/// transaction in which the last row naming it goes or changes.
 const BASES: &str = "CREATE INDEX IF NOT EXISTS artboards_base ON artboards(substr(html,5,32)) WHERE typeof(html)='blob'; \
     CREATE TRIGGER IF NOT EXISTS artboards_base_gone AFTER DELETE ON artboards WHEN typeof(OLD.html)='blob' BEGIN DELETE FROM bases WHERE sha=substr(OLD.html,5,32) AND NOT EXISTS (SELECT 1 FROM artboards WHERE typeof(html)='blob' AND substr(html,5,32)=bases.sha) AND NOT EXISTS (SELECT 1 FROM versions WHERE typeof(html)='blob' AND substr(html,5,32)=bases.sha) AND NOT EXISTS (SELECT 1 FROM flow_data WHERE typeof(data)='blob' AND substr(data,5,32)=bases.sha); END; \
     CREATE TRIGGER IF NOT EXISTS artboards_base_changed AFTER UPDATE OF html ON artboards WHEN typeof(OLD.html)='blob' BEGIN DELETE FROM bases WHERE sha=substr(OLD.html,5,32) AND NOT EXISTS (SELECT 1 FROM artboards WHERE typeof(html)='blob' AND substr(html,5,32)=bases.sha) AND NOT EXISTS (SELECT 1 FROM versions WHERE typeof(html)='blob' AND substr(html,5,32)=bases.sha) AND NOT EXISTS (SELECT 1 FROM flow_data WHERE typeof(data)='blob' AND substr(data,5,32)=bases.sha); END; \
