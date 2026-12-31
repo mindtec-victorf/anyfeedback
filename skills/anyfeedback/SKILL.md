@@ -95,6 +95,6 @@ Unsure of the element? Leave `selector` out and `reply` with the doubt. Then `st
 | write on the page (text, checks, questions, arrows), open an existing flow or `.anyc`, write briefs, show the canvas on a phone, add or compare versions, make a part, place artboards, run parallel builds, take over a canvas or leave notes | [references/canvas.md](references/canvas.md) |
 | freeze a page of a running system, reach a state behind a click or a login, record an animation, or fix a warning | [references/capture.md](references/capture.md) |
 | build an approved artboard, or run `verify`, `diverge`, `mark` or `coverage` | [references/release.md](references/release.md) |
-| write `flow.json` by hand: arrows, decisions, notes, or the back-end view | [references/flow.md](references/flow.md) (verbs: the flow skill) |
+| explain a service, draw an architecture or a back end, or write `flow.json` | the flow skill; every field: [references/flow.md](references/flow.md) |
 | find a text, see what the person still has to look at, put a canvas in a file or folder, export, import, rename, move, delete or restore | [references/files.md](references/files.md) |
 | run inside WSL, get a `wsl_transport` error, change the language or state folder, or set up another agent (Codex, Cursor) | [references/environment.md](references/environment.md) |

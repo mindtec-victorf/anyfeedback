@@ -1,11 +1,50 @@
 ---
 name: flow
-description: Use when the user wants to map, prototype or review a user flow as artboards joined by arrows — "map the import flow", "import these screens", "flow with versions", "prototype the onboarding", "anyflow". The flow lives in the AnyFeedback app: import the screens of a running app once, then edit elements, parts and stylesheets with the CLI and the canvas follows live.
+description: Use when the user wants to see how something works or moves, drawn on a canvas they can comment on. (1) Diagram of an architecture, a service or a back end, read from the code — "explain how this service processes an order", "draw the architecture", "show what happens in the back end when someone clicks Save". (2) User flow as artboards joined by arrows — "map the import flow", "import these screens", "flow with versions", "prototype the onboarding", "anyflow". Not for a question that two lines of text answer.
 ---
 
 # The flow of a canvas
 
 Uses the `$RF` CLI set up in the anyfeedback skill. Every canvas is a flow kept in the app: `flow.json`, one HTML file per screen in `screens/`, the shared pieces in `parts/` and the stylesheets, fonts and images in `shared/`. Each verb takes `--canvas <canvas>` and prints one JSON line; on failure `{"error": "..."}` and exit status 1. Ids are lowercase letters, digits and hyphens.
+
+## Diagram of a service or an architecture
+
+Draw it when the answer is a path through three or more parts (services, queues, databases, providers), or when the person asks to see it. Answer in the chat, with no canvas, when they ask for one fact, one value, one function or the cause of an error.
+
+A canvas with only a diagram, and no screens, is valid. Read the code first, then write the whole `flow.json` once:
+
+```bash
+$RF open --title "How an order is placed" --chat <your AnyFeedback chat id> --label order   # prints the canvas id
+cat > <temp folder>/flow.json <<'EOF'                               # outside the person's project
+{ "version": 1, "title": "How an order is placed", "screens": [], "edges": [], "backend": {
+  "title": "How an order is placed",
+  "nodes": [
+    { "id": "form", "kind": "request", "title": "Order form", "line": "Sends the order", "x": 0, "y": 0 },
+    { "id": "api", "kind": "service", "title": "Orders API", "line": "Validates and saves", "gets": "Items and payment", "does": "Takes the stock and writes the order", "gives": "The order id, or 409 when out of stock", "source": "api/orders.js", "x": 270, "y": 0 },
+    { "id": "db", "kind": "db", "title": "Postgres", "line": "orders, stock", "x": 540, "y": -85 },
+    { "id": "queue", "kind": "queue", "title": "Orders queue", "x": 540, "y": 85 },
+    { "id": "worker", "kind": "worker", "title": "Billing worker", "line": "Charges and notifies", "source": "worker/index.js", "x": 810, "y": 85 } ],
+  "wires": [
+    { "id": "w1", "from": "form", "to": "api", "label": "POST", "step": 1 },
+    { "id": "w2", "from": "api", "to": "db", "label": "transaction", "step": 2 },
+    { "id": "w3", "from": "api", "to": "queue", "label": "order id", "step": 3 },
+    { "id": "w4", "from": "queue", "to": "worker", "step": 4 } ],
+  "steps": [
+    { "title": "The form sends the order", "text": "Items and payment, with the session." },
+    { "title": "The API saves it", "text": "Stock and order in one transaction." },
+    { "title": "The API queues it", "text": "The person already has an answer here." },
+    { "title": "The worker charges", "text": "Then it updates the order and sends the email." } ] } }
+EOF
+$RF flow-file --canvas <canvas> --path flow.json --from <temp folder>/flow.json   # refuses an invalid file and says why
+$RF open-canvas --canvas <canvas>   # shows it and prints its url
+```
+
+- `kind`: request, server, service, queue, worker, db, external; inside a step, done, fail, wait. `step` N is the N-th item of `steps`, which **Play** lights in turn.
+- Write in the person's language, one card per part and at most 12 on a level. A card cuts a `title` over 16 characters and a `line` over 20: the rest goes in `gets`, `does` and `gives`, which a click opens, and the code behind the card in `source`.
+- `flow-file` is the check: `flow-check` and `outline` look only at screens and arrows. To look at the cards, `$RF shot --canvas <canvas> --out <file>.png`.
+- On a canvas that has screens, save the file with `--out <temp folder>/flow.json`, add `backend` and write it back with `--from`.
+- Cards inside a card, AND and OR, icons, placing and what changed: the anyfeedback skill, references/flow.md.
+- In the chat, give the link and two or three lines with the main path, not the diagram again in text.
 
 ## 1. Import the screens (the only step that needs Chrome)
 
@@ -65,11 +104,7 @@ $RF flow-add-variant --canvas <canvas> --screen new --id new-upload --label "Upl
 
 `--selector` is the element the arrow leaves from; `--selector "text=Send"` picks the button by what it says, also inside a web component; of several matches the visible one counts, so one arrow serves the phone and the desktop. `--logic` is the condition, shown on hover. Without `--id`, a short id is made from the label. Add a decision only where the flow really branches, then one `flow-add-edge` per branch from it. People choose a variant on the canvas.
 
-## 6. Back end (optional)
-
-`flow-add-node --id api --kind server --title "imports-api" [--row k=v] [--code ...] [--join all|any]`, `flow-add-step --title ... --text ...` (prints `number`), `flow-add-wire --from req --to api --label HTTPS --step 1`. Kinds: request, server, service, queue, worker, db, external, done, fail, wait. Levels, AND and OR, summaries and changes go in the `backend` of flow.json (see the anyfeedback skill, references/flow.md).
-
-## 7. Refresh and share
+## 6. Refresh and share
 
 - `$RF flow-refresh --canvas <canvas> [--id <screen>]` freezes the imported screens again from their URLs, in place of the edited ones. Each edited page stays in `$RF history --canvas <canvas> --artboard <screen>`, and `kept` in the answer lists them with their edits. Run it only when the user asks, never on your own.
 - `$RF changes --canvas <canvas> --screen <screen>` lists what was edited since the screen was frozen from its URL: texts, classes, styles, elements added or removed, stylesheet rules. The frozen pages are in `base/`; never edit them.
