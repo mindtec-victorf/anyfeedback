@@ -50,17 +50,20 @@ impl Store {
     /// is "active" again until the person approves it, and a chosen one stays chosen. An approved or chosen artboard with no
     /// approval kept gets the one its comments tell (see `approved_by`), on the version on show then. When no comment tells, an approved or a chosen one gets it on the version of now
     /// the first time a canvas made before approvals were kept is read (its meta has no `dated:<canvas>` yet); after that an approved one without any is "active", since a flow.json that says so approves nothing, and a chosen one has none.
-    /// An approval that came in an .anyc file (see `restore_approvals`) is history: the artboard has it as `imported_approval`, shaped as `approval`, and no `approval`.
+    /// An approval that came in an .anyc file (see `restore_approvals`) is history: the artboard has it as `imported_approval`, shaped as `approval`, and no `approval`. A comment that came in one never tells an approval later,
+    /// whatever state the artboard gets: meta keeps the last one of the canvas as `imported:<canvas>`.
     /// One in development keeps its state and the approval of the version it was given to, `changed` telling that it shows another one; a delivered one, which shows what was built, never counts as changed.
     pub(super) fn with_approvals(&self, canvas_id: &str, arts: &mut [Value], comments: &[Value]) -> Result<()> {
         let mut kept: HashMap<String, Map<String, Value>> = self.all("SELECT artboard_id, rev, at, author, words, comment_id, (canvas_id, artboard_id) IN (SELECT canvas_id, artboard_id FROM imported) imported FROM approvals WHERE canvas_id=?", params![canvas_id])?
             .into_iter().map(|r| (s(&r, "artboard_id"), r)).collect();
         let mut old: Vec<(String, i64, Said)> = Vec::new();
-        let undated = !arts.is_empty() && self.all("SELECT 1 FROM meta WHERE k='dated:'||?", params![canvas_id])?.is_empty();
+        let marks = self.all("SELECT k, v FROM meta WHERE k IN ('dated:'||?1, 'imported:'||?1)", params![canvas_id])?;
+        let undated = !arts.is_empty() && !marks.iter().any(|m| s(m, "k").starts_with("dated:"));
+        let past = marks.iter().find(|m| s(m, "k").starts_with("imported:")).and_then(|m| s(m, "v").parse::<i64>().ok()).unwrap_or(0);
         for a in arts.iter_mut() {
             let (id, state) = (a["id"].as_str().unwrap_or("").to_string(), a["state"].as_str().unwrap_or("").to_string());
             let decided = a.as_object_mut().and_then(|o| o.remove("decided")).is_none_or(|d| d == true);
-            let c = approved_by(comments, canvas_id, &id);
+            let c = approved_by(comments, canvas_id, &id).filter(|c| c["id"].as_i64().is_some_and(|n| n > past));
             if !kept.contains_key(&id) && (state == "approved" || state == "chosen" && decided) && (undated || c.is_some()) {
                 let at = c.and_then(|c| c["created_at"].as_f64());
                 let rev = at.map_or(a["rev"].as_i64().unwrap_or(0), |t| version_at(a, t));
@@ -229,6 +232,7 @@ impl Store {
         for cid in cmap.values() {
             self.get_canvas(cid)?;
             self.write("INSERT OR IGNORE INTO imported SELECT canvas_id, artboard_id FROM approvals WHERE canvas_id=?", params![cid])?;
+            self.write("INSERT OR REPLACE INTO meta SELECT 'imported:'||?1, CAST(COALESCE(MAX(id), 0) AS TEXT) FROM comments WHERE canvas_id=?1", params![cid])?;
         }
         Ok(())
     }
@@ -432,6 +436,24 @@ mod tests {
         }
         states.sort();
         assert_eq!(states, [("active".into(), false, true), ("active".into(), false, true), ("active".into(), true, true), ("active".into(), true, true)]);
+    }
+
+    #[test]
+    fn a_comment_that_came_in_a_file_never_approves_and_one_written_here_does() {
+        let (st, cid) = canvas();
+        let a = put(&st, &cid, None, "<p>1</p>");
+        press(&st, &cid, &a, "approved");
+        st.write("DELETE FROM approvals", []).unwrap();
+        st.write("UPDATE artboards SET state='active'", []).unwrap();
+        let fid = st.get_canvas(&cid).unwrap()["file_id"].as_str().unwrap().to_string();
+        let got = st.import_file(&st.export_file(&fid).unwrap().1, "to", "").unwrap();
+        let new = st.get_file(got["id"].as_str().unwrap()).unwrap()["canvases"][0]["id"].as_str().unwrap().to_string();
+        let id = st.get_canvas(&new).unwrap()["artboards"][0]["id"].as_str().unwrap().to_string();
+        st.set_artboard_state(&id, "chosen").unwrap();
+        assert_eq!(seen(&st, &new, &id)["approval"], Value::Null);
+        assert!(!st.approved(&id).unwrap());
+        press(&st, &new, &id, "approved");
+        assert_eq!(seen(&st, &new, &id)["approval"]["changed"], json!(false));
     }
 
     #[test]
