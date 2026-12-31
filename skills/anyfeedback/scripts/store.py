@@ -72,7 +72,8 @@ class Store:
         """Open (and create if needed) the SQLite state database at `path`, shareable between processes; `now` supplies the current time in seconds.
         The database is kept in WAL mode, and one in another mode is converted here; when that is not possible now (another connection is
         using it, or its disk has no shared memory), it keeps its mode until a later open. One connection stays open with the store, so
-        closing the others does not move the log into the database each time."""
+        closing the others does not move the log into the database each time. A database of format 2 or later, whose pages the app
+        keeps compressed, is refused with `RuntimeError` and left as it is."""
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.now = now
@@ -80,6 +81,10 @@ class Store:
         self._handover = threading.Lock()
         self._wal = False
         self._kept = self._db(check_same_thread=False)
+        version = self._kept.execute("PRAGMA user_version").fetchone()[0]
+        if version >= 2:
+            self._kept.close()
+            raise RuntimeError(f"{self.path} was written by a newer AnyFeedback (format {version}); update the app to open it")
         try:
             self._wal = self._kept.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
         except sqlite3.OperationalError:

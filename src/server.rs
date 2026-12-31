@@ -1847,6 +1847,12 @@ pub async fn run(port: Option<u16>, ready: impl FnOnce(u16)) -> Result<u16> {
     let app = Arc::new(App { store, cuts, port: real, events: tx, chat: Notify::new(), presence: Mutex::new(HashMap::new()), lan: Mutex::new(None), views: Mutex::new(HashMap::new()), watchers: Mutex::new(HashMap::new()), kept: Mutex::default(), quit: Notify::new() });
     std::fs::write(dir.join("server.json"), json!({"port": real, "pid": std::process::id()}).to_string())?;
     background(app.clone(), due);
+    let kept = app.clone();
+    std::thread::spawn(move || match kept.store.compact() {
+        Ok(0) => {}
+        Ok(n) => eprintln!("anyfeedback: {n} pages did not read back the same and were left uncompressed"),
+        Err(e) => eprintln!("anyfeedback: the database was not compacted: {e}"),
+    });
     let saved: Value = std::fs::read_to_string(dir.join("lan.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     if let Some(kept) = lan_kept(&saved, now()) { let _ = lan_start(&app, Some(kept)).await; }
     ready(real);

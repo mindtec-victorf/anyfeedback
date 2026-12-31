@@ -9,7 +9,7 @@ pub const APP: &str = "app:";
 pub const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS flow_files (canvas_id TEXT NOT NULL, path TEXT NOT NULL, sha TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (canvas_id, path));
 CREATE INDEX IF NOT EXISTS flow_files_sha ON flow_files(sha);
-CREATE TABLE IF NOT EXISTS flow_data (sha TEXT PRIMARY KEY, data BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS flow_data (sha TEXT PRIMARY KEY, data BLOB NOT NULL, size INTEGER); CREATE TABLE IF NOT EXISTS bases (sha BLOB PRIMARY KEY, canvas TEXT NOT NULL, data BLOB NOT NULL);
 CREATE TRIGGER IF NOT EXISTS flow_files_go AFTER DELETE ON canvases BEGIN
   DELETE FROM flow_files WHERE canvas_id=OLD.id;
   DELETE FROM flow_data WHERE sha NOT IN (SELECT sha FROM flow_files);
@@ -93,11 +93,19 @@ fn io(e: rusqlite::Error) -> std::io::Error {
     std::io::Error::other(e.to_string())
 }
 
+/// Return the bytes of the file a row of `flow_data` holds: its `data`, decompressed when the row has a `size`, which a database
+/// of an earlier format has no column for.
+pub fn data(c: &Connection, r: &rusqlite::Row) -> rusqlite::Result<Vec<u8>> {
+    let kept: Vec<u8> = r.get("data")?;
+    if r.get::<_, Option<i64>>("size").ok().flatten().is_none() { return Ok(kept); }
+    crate::squeeze::unpack(c, &kept)
+}
+
 /// Return the bytes of the file `p`, from its database or from disk; fail with `ErrorKind::NotFound` when there is none.
 pub fn read(p: &Path) -> std::io::Result<Vec<u8>> {
     let Some((db, cid, rel)) = place(p) else { return std::fs::read(p) };
     let found: Option<Vec<u8>> = with(&db, |c| {
-        c.query_row("SELECT d.data FROM flow_files f JOIN flow_data d ON d.sha=f.sha WHERE f.canvas_id=? AND f.path=?", params![cid, rel], |r| r.get(0)).optional()
+        c.query_row("SELECT d.* FROM flow_files f JOIN flow_data d ON d.sha=f.sha WHERE f.canvas_id=? AND f.path=?", params![cid, rel], |r| data(c, r)).optional()
     }).map_err(io)?;
     found.ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, format!("{rel} is not in the flow")))
 }
@@ -114,7 +122,7 @@ pub fn stat(p: &Path) -> Option<Stat> {
         let m = std::fs::metadata(p).ok().filter(|m| m.is_file())?;
         return Some(Stat { len: m.len(), ns: m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos()) });
     };
-    with(&db, |c| c.query_row("SELECT length(d.data), f.at FROM flow_files f JOIN flow_data d ON d.sha=f.sha WHERE f.canvas_id=? AND f.path=?",
+    with(&db, |c| c.query_row("SELECT COALESCE(d.size, length(d.data)), f.at FROM flow_files f JOIN flow_data d ON d.sha=f.sha WHERE f.canvas_id=? AND f.path=?",
                               params![cid, rel], |r| Ok(size(r.get(0)?, r.get(1)?)))).ok()
 }
 
@@ -129,7 +137,7 @@ pub fn list(root: &Path) -> std::io::Result<Vec<(PathBuf, Stat)>> {
     if let Some((db, cid, rel)) = place(root) {
         let base = db.join(&cid);
         let rows: Vec<(String, Stat)> = with(&db, |c| {
-            let mut st = c.prepare("SELECT f.path, length(d.data), f.at FROM flow_files f JOIN flow_data d ON d.sha=f.sha WHERE f.canvas_id=? ORDER BY f.path")?;
+            let mut st = c.prepare("SELECT f.path, COALESCE(d.size, length(d.data)), f.at FROM flow_files f JOIN flow_data d ON d.sha=f.sha WHERE f.canvas_id=? ORDER BY f.path")?;
             let rows = st.query_map(params![cid], |r| Ok((r.get(0)?, size(r.get(1)?, r.get(2)?))))?.collect();
             rows
         }).map_err(io)?;
@@ -184,7 +192,10 @@ pub fn put(db: &Connection, cid: &str, changes: &[Change]) -> rusqlite::Result<(
             Some(b) => {
                 let new = sha(b);
                 if old.as_ref() == Some(&new) { continue; }
-                db.execute("INSERT OR IGNORE INTO flow_data VALUES (?,?)", params![new, b])?;
+                if db.query_row("SELECT 1 FROM flow_data WHERE sha=?", params![new], |_| Ok(())).optional()?.is_none() {
+                    let z = crate::squeeze::pack(db, cid, b)?;
+                    db.execute("INSERT INTO flow_data (sha, data, size) VALUES (?,?,?)", params![new, z.as_deref().unwrap_or(b), z.as_ref().map(|_| b.len() as i64)])?;
+                }
                 db.execute("INSERT INTO flow_files (canvas_id, path, sha, at) VALUES (?,?,?,?) \
                             ON CONFLICT (canvas_id, path) DO UPDATE SET sha=excluded.sha, at=excluded.at", params![cid, rel, new, at])?;
             }

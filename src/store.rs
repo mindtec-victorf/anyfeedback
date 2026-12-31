@@ -3,6 +3,7 @@ use crate::blob::{self, Blob};
 use crate::flow::{self, Flow};
 use crate::shapes::{self, MAX_SHAPES};
 use crate::shelf;
+use crate::squeeze;
 use crate::{Error, Result};
 use rand::Rng;
 use sha2::Digest;
@@ -213,12 +214,12 @@ pub fn stored_secrets(db: &Path, packed: &[PathBuf]) -> Result<Value> {
             let dir = s(&r, "flow_dir");
             let files = if dir == shelf::APP {
                 (|| -> Result<Vec<(String, Vec<u8>)>> {
-                    let mut st = c.prepare("SELECT f.path, d.data FROM flow_files f JOIN flow_data d ON d.sha=f.sha WHERE f.canvas_id=?")?;
+                    let mut st = c.prepare("SELECT f.path, d.* FROM flow_files f JOIN flow_data d ON d.sha=f.sha WHERE f.canvas_id=?")?;
                     let mut rows = st.query(params![cid])?;
                     let mut out = Vec::new();
                     while let Some(r) = rows.next()? {
                         let rel: String = r.get(0)?;
-                        if !flow::is_asset(&rel) { out.push((rel, r.get(1)?)); }
+                        if !flow::is_asset(&rel) { out.push((rel, shelf::data(&c, r)?)); }
                     }
                     Ok(out)
                 })()
@@ -263,7 +264,19 @@ fn erase(db: &Connection, id: &str) -> Result<Vec<String>> {
 }
 
 /// The number, kept as the `user_version` of the database, of the format this version reads and writes.
-const FORMAT: i64 = 1;
+const FORMAT: i64 = 2;
+
+/// Index, on each column that holds stored pages (see `crate::squeeze`), the base each names, and drop a base in the
+/// transaction in which the last row naming it goes or changes.
+const BASES: &str = "CREATE INDEX IF NOT EXISTS artboards_base ON artboards(substr(html,5,32)) WHERE typeof(html)='blob'; \
+    CREATE TRIGGER IF NOT EXISTS artboards_base_gone AFTER DELETE ON artboards WHEN typeof(OLD.html)='blob' BEGIN DELETE FROM bases WHERE sha=substr(OLD.html,5,32) AND NOT EXISTS (SELECT 1 FROM artboards WHERE typeof(html)='blob' AND substr(html,5,32)=bases.sha) AND NOT EXISTS (SELECT 1 FROM versions WHERE typeof(html)='blob' AND substr(html,5,32)=bases.sha) AND NOT EXISTS (SELECT 1 FROM flow_data WHERE typeof(data)='blob' AND substr(data,5,32)=bases.sha); END; \
+    CREATE TRIGGER IF NOT EXISTS artboards_base_changed AFTER UPDATE OF html ON artboards WHEN typeof(OLD.html)='blob' BEGIN DELETE FROM bases WHERE sha=substr(OLD.html,5,32) AND NOT EXISTS (SELECT 1 FROM artboards WHERE typeof(html)='blob' AND substr(html,5,32)=bases.sha) AND NOT EXISTS (SELECT 1 FROM versions WHERE typeof(html)='blob' AND substr(html,5,32)=bases.sha) AND NOT EXISTS (SELECT 1 FROM flow_data WHERE typeof(data)='blob' AND substr(data,5,32)=bases.sha); END; \
+    CREATE INDEX IF NOT EXISTS versions_base ON versions(substr(html,5,32)) WHERE typeof(html)='blob'; \
+    CREATE TRIGGER IF NOT EXISTS versions_base_gone AFTER DELETE ON versions WHEN typeof(OLD.html)='blob' BEGIN DELETE FROM bases WHERE sha=substr(OLD.html,5,32) AND NOT EXISTS (SELECT 1 FROM artboards WHERE typeof(html)='blob' AND substr(html,5,32)=bases.sha) AND NOT EXISTS (SELECT 1 FROM versions WHERE typeof(html)='blob' AND substr(html,5,32)=bases.sha) AND NOT EXISTS (SELECT 1 FROM flow_data WHERE typeof(data)='blob' AND substr(data,5,32)=bases.sha); END; \
+    CREATE TRIGGER IF NOT EXISTS versions_base_changed AFTER UPDATE OF html ON versions WHEN typeof(OLD.html)='blob' BEGIN DELETE FROM bases WHERE sha=substr(OLD.html,5,32) AND NOT EXISTS (SELECT 1 FROM artboards WHERE typeof(html)='blob' AND substr(html,5,32)=bases.sha) AND NOT EXISTS (SELECT 1 FROM versions WHERE typeof(html)='blob' AND substr(html,5,32)=bases.sha) AND NOT EXISTS (SELECT 1 FROM flow_data WHERE typeof(data)='blob' AND substr(data,5,32)=bases.sha); END; \
+    CREATE INDEX IF NOT EXISTS flow_data_base ON flow_data(substr(data,5,32)) WHERE typeof(data)='blob'; \
+    CREATE TRIGGER IF NOT EXISTS flow_data_base_gone AFTER DELETE ON flow_data WHEN typeof(OLD.data)='blob' BEGIN DELETE FROM bases WHERE sha=substr(OLD.data,5,32) AND NOT EXISTS (SELECT 1 FROM artboards WHERE typeof(html)='blob' AND substr(html,5,32)=bases.sha) AND NOT EXISTS (SELECT 1 FROM versions WHERE typeof(html)='blob' AND substr(html,5,32)=bases.sha) AND NOT EXISTS (SELECT 1 FROM flow_data WHERE typeof(data)='blob' AND substr(data,5,32)=bases.sha); END; \
+    CREATE TRIGGER IF NOT EXISTS flow_data_base_changed AFTER UPDATE OF data ON flow_data WHEN typeof(OLD.data)='blob' BEGIN DELETE FROM bases WHERE sha=substr(OLD.data,5,32) AND NOT EXISTS (SELECT 1 FROM artboards WHERE typeof(html)='blob' AND substr(html,5,32)=bases.sha) AND NOT EXISTS (SELECT 1 FROM versions WHERE typeof(html)='blob' AND substr(html,5,32)=bases.sha) AND NOT EXISTS (SELECT 1 FROM flow_data WHERE typeof(data)='blob' AND substr(data,5,32)=bases.sha); END;";
 
 /// Return what the reply `text` of the person to a difference decides: true for Accept, false for Refuse, in English or in Portuguese, in any case and
 /// with a full stop or an exclamation mark at the end or without; None for any other text.
@@ -487,6 +500,8 @@ impl Store {
             let names = q.query_map([], |r| r.get::<_, String>(1))?.collect::<rusqlite::Result<Vec<_>>>()?;
             Ok(names)
         };
+        if !cols("flow_data")?.contains(&"size".into()) { db.execute("ALTER TABLE flow_data ADD COLUMN size INTEGER", [])?; }
+        db.execute_batch(BASES)?;
         if !cols("canvases")?.contains(&"flow_dir".into()) { db.execute("ALTER TABLE canvases ADD COLUMN flow_dir TEXT", [])?; }
         if !cols("artboards")?.contains(&"x".into()) {
             db.execute("ALTER TABLE artboards ADD COLUMN x REAL", [])?;
@@ -530,6 +545,49 @@ impl Store {
         db.execute("INSERT OR IGNORE INTO meta VALUES ('schema', '1')", [])?;
         if old != Some(FORMAT) { db.pragma_update(None, "user_version", FORMAT)?; }
         Ok(st)
+    }
+
+    /// Compress what the database still holds as written by an earlier format: the `html` of artboards and versions and the files
+    /// of flows (see `crate::squeeze`), a few rows to a transaction with a short pause after each, so the database stays in use
+    /// meanwhile and a process that ends midway leaves every row whole, compressed or not. Each value is read back and compared
+    /// by sha256 before it takes the place of the text; one that does not match stays as it was. Return how many did not match.
+    /// A call after the whole has been done returns at once with 0. The database file keeps its size: the room freed inside it
+    /// is used by later writes.
+    pub fn compact(&self) -> Result<usize> {
+        if !self.all("SELECT 1 FROM meta WHERE k='compacted'", params![])?.is_empty() { return Ok(0); }
+        let mut db = self.db()?;
+        let mut unread = 0;
+        for (table, column, canvas, plain) in [
+            ("artboards", "html", "canvas_id", "typeof(html)='text'"),
+            ("versions", "html", "(SELECT canvas_id FROM artboards a WHERE a.id=versions.artboard_id)", "typeof(html)='text'"),
+            ("flow_data", "data", "(SELECT canvas_id FROM flow_files f WHERE f.sha=flow_data.sha)", "size IS NULL"),
+        ] {
+            let mut last = 0i64;
+            loop {
+                let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                let sql = format!("SELECT rowid FROM {table} WHERE rowid>? AND {plain} AND octet_length({column})>=? ORDER BY rowid LIMIT 8");
+                let ids = tx.prepare_cached(&sql)?.query_map(params![last, squeeze::FLOOR as i64], |r| r.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+                let Some(&end) = ids.last() else { break };
+                for id in ids {
+                    let (data, canvas): (Vec<u8>, Option<String>) = tx.query_row(&format!("SELECT CAST({column} AS BLOB), {canvas} FROM {table} WHERE rowid=?"), params![id],
+                                                                                 |r| Ok((r.get(0)?, r.get(1)?)))?;
+                    if table != "flow_data" && std::str::from_utf8(&data).is_err() { continue; }
+                    let Some(kept) = squeeze::pack(&tx, &canvas.unwrap_or_default(), &data)? else { continue };
+                    if squeeze::unpack(&tx, &kept).is_ok_and(|back| shelf::sha(&back) == shelf::sha(&data)) {
+                        let size = if table == "flow_data" { ", size=?3" } else { "" };
+                        let sql = format!("UPDATE {table} SET {column}=?1{size} WHERE rowid=?2");
+                        if table == "flow_data" { tx.execute(&sql, params![kept, id, data.len() as i64])?; } else { tx.execute(&sql, params![kept, id])?; }
+                    } else {
+                        unread += 1;
+                    }
+                }
+                tx.commit()?;
+                last = end;
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+        self.write("INSERT OR REPLACE INTO meta VALUES ('compacted', '1')", params![])?;
+        Ok(unread)
     }
 
     /// Open the database at `path` as `open` does when it is of this FORMAT already, and fail with `Bad`, changing nothing, when it is of another: for a caller that has no time to wait for the copy of a large one.
@@ -580,6 +638,7 @@ impl Store {
     fn db(&self) -> Result<Connection> {
         let db = Connection::open(&self.path)?;
         db.busy_timeout(Duration::from_secs(10))?;
+        squeeze::register(&db)?;
         if self.wal { db.execute_batch("PRAGMA synchronous=NORMAL")?; }
         Ok(db)
     }
@@ -1081,14 +1140,14 @@ impl Store {
     /// Return the published HTML of artboard `aid` (empty while generating) and the viewport height its `vh` lengths are shown
     /// with (see `flow::window_height`); fail with `NotFound` when missing.
     pub fn artboard_html(&self, aid: &str) -> Result<(String, f64)> {
-        let r = self.one("SELECT html, width, view_h FROM artboards WHERE id=?", params![aid], aid)?;
+        let r = self.one("SELECT unz(html) AS html, width, view_h FROM artboards WHERE id=?", params![aid], aid)?;
         Ok((s(&r, "html"), flow::window_height(r["view_h"].as_f64(), r["width"].as_i64().unwrap_or(1100))))
     }
 
     /// Return the HTML that artboard `aid` had at revision `rev`, kept since a later one replaced it (see `publish`), and its
     /// viewport height as `artboard_html` does; fail with `NotFound` when that version is not kept.
     pub fn version_html(&self, aid: &str, rev: i64) -> Result<(String, f64)> {
-        let r = self.one("SELECT v.html, a.width, a.view_h FROM versions v JOIN artboards a ON a.id=v.artboard_id WHERE v.artboard_id=? AND v.rev=?", params![aid, rev], aid)?;
+        let r = self.one("SELECT unz(v.html) AS html, a.width, a.view_h FROM versions v JOIN artboards a ON a.id=v.artboard_id WHERE v.artboard_id=? AND v.rev=?", params![aid, rev], aid)?;
         Ok((s(&r, "html"), flow::window_height(r["view_h"].as_f64(), r["width"].as_i64().unwrap_or(1100))))
     }
 
@@ -1259,24 +1318,26 @@ impl Store {
             tx.execute("INSERT OR IGNORE INTO blobs VALUES (?,?,?)", params![b.sha, b.mime, b.data])?;
         }
         let aid = if let Some(aid) = artboard_id {
-            let kept = tx.execute("INSERT OR IGNORE INTO versions SELECT id, rev, updated_at, html FROM artboards WHERE id=?1 AND html<>'' AND html IS NOT ?2 \
-                                   AND html IS NOT (SELECT html FROM versions WHERE artboard_id=?1 ORDER BY rev DESC LIMIT 1)", params![aid, html])?;
+            let kept = tx.execute("INSERT OR IGNORE INTO versions SELECT id, rev, updated_at, html FROM artboards WHERE id=?1 AND html<>'' AND unz(html) IS NOT ?2 \
+                                   AND unz(html) IS NOT (SELECT unz(html) FROM versions WHERE artboard_id=?1 ORDER BY rev DESC LIMIT 1)", params![aid, html])?;
             if kept > 0 {
                 tx.execute("INSERT OR IGNORE INTO refs SELECT 'v:'||a.id||':'||a.rev, r.sha FROM artboards a JOIN refs r ON r.artboard_id=a.id WHERE a.id=?", params![aid])?;
                 tx.execute("DELETE FROM versions WHERE artboard_id=?1 AND rev NOT IN (SELECT rev FROM versions WHERE artboard_id=?1 ORDER BY rev DESC LIMIT ?2)", params![aid, MAX_VERSIONS])?;
             }
-            tx.execute("UPDATE approvals SET rev=rev+1 WHERE canvas_id=?1 AND artboard_id=?2 AND EXISTS (SELECT 1 FROM artboards a WHERE a.id=?2 AND a.rev=approvals.rev AND a.html=?3)", params![canvas_id, aid, html])?;
+            tx.execute("UPDATE approvals SET rev=rev+1 WHERE canvas_id=?1 AND artboard_id=?2 AND EXISTS (SELECT 1 FROM artboards a WHERE a.id=?2 AND a.rev=approvals.rev AND unz(a.html)=?3)", params![canvas_id, aid, html])?;
             tx.execute("UPDATE meta SET v=json_set(v, '$.approved_version', json_extract(v, '$.approved_version')+1) WHERE k='verify:'||?1 AND json_valid(v) \
-                        AND json_extract(v, '$.approved_version')=(SELECT rev FROM artboards WHERE id=?1 AND html=?2)", params![aid, html])?;
+                        AND json_extract(v, '$.approved_version')=(SELECT rev FROM artboards WHERE id=?1 AND unz(html)=?2)", params![aid, html])?;
+            let stored = html.map(|h| squeeze::page(&tx, canvas_id, h)).transpose()?;
             tx.execute("UPDATE artboards SET label=COALESCE(NULLIF(?, ''), label), html=COALESCE(?, html), state=CASE WHEN ? THEN 'generating' WHEN state='generating' THEN 'active' ELSE state END, rev=rev+1, width=COALESCE(?, width), height=COALESCE(?, height), \
                         updated_at=?, x=COALESCE(?, x), y=COALESCE(?, y), view_h=COALESCE(?, view_h) WHERE id=?",
-                       params![label, html, html.is_none(), width, height, now(), x, y, view_h, aid])?;
+                       params![label, stored, html.is_none(), width, height, now(), x, y, view_h, aid])?;
             aid.to_string()
         } else {
             let aid = new_id();
             let pos: i64 = tx.query_row("SELECT COUNT(*) FROM artboards WHERE canvas_id=?", params![canvas_id], |r| r.get(0))?;
+            let stored = squeeze::page(&tx, canvas_id, html.unwrap_or(""))?;
             tx.execute("INSERT INTO artboards (id, canvas_id, label, html, state, rev, width, height, pos, updated_at, x, y, view_h) VALUES (?,?,?,?,?,1,?,?,?,?,?,?,?)",
-                       params![aid, canvas_id, label, html.unwrap_or(""), state, width.unwrap_or(1100), height.unwrap_or(700), pos, now(), x, y, view_h])?;
+                       params![aid, canvas_id, label, stored, state, width.unwrap_or(1100), height.unwrap_or(700), pos, now(), x, y, view_h])?;
             aid
         };
         if html.is_some() {
@@ -1297,7 +1358,7 @@ impl Store {
     /// and as `publish` does when the canvas or its file has no room.
     pub fn duplicate_artboard(&self, canvas_id: &str, artboard_id: &str, x: Option<f64>, y: Option<f64>) -> Result<Value> {
         if self.flow_dir(canvas_id)?.is_some() { return Err(Error::Bad("a screen of a flow cannot be duplicated".into())); }
-        let r = self.one("SELECT label, html, state, width, height, view_h FROM artboards WHERE id=? AND canvas_id=?", params![artboard_id, canvas_id], artboard_id)?;
+        let r = self.one("SELECT label, unz(html) AS html, state, width, height, view_h FROM artboards WHERE id=? AND canvas_id=?", params![artboard_id, canvas_id], artboard_id)?;
         if s(&r, "state") == "generating" { return Err(Error::Bad("a generating artboard cannot be duplicated".into())); }
         let new = self.publish(canvas_id, &format!("{} copy", s(&r, "label")), Some(&s(&r, "html")), None, r["width"].as_i64(), r["height"].as_i64(), x, y, r["view_h"].as_f64())?;
         self.write("UPDATE artboards SET (brief, links) = (SELECT brief, links FROM artboards WHERE id=?1) WHERE id=?2",
@@ -1387,7 +1448,7 @@ impl Store {
         let db = self.db()?;
         let aid = artboard_id.unwrap_or("");
         let (ow, oh, on): (i64, i64, i64) = db
-            .query_row("SELECT width, height, octet_length(html) FROM artboards WHERE id=?", params![aid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .query_row("SELECT width, height, zlen(html) FROM artboards WHERE id=?", params![aid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
             .unwrap_or((1100, 700, 0));
         let pos = |n: i64| n.max(0) as u64;
         let area = pos(width.unwrap_or(ow)).saturating_mul(pos(height.unwrap_or(oh)));
@@ -1408,11 +1469,11 @@ impl Store {
         let others = "SELECT r.sha, length(b.data) FROM refs r JOIN blobs b ON b.sha=r.sha WHERE r.artboard_id!=?1 AND r.artboard_id IN (SELECT id FROM artboards WHERE ";
         let (n, a): (i64, i64) = db.query_row("SELECT COUNT(*), COALESCE(SUM(width*height),0) FROM artboards INDEXED BY artboards_listed WHERE canvas_id=? AND id!=?",
                                               params![canvas_id, aid], |r| Ok((r.get(0)?, r.get(1)?)))?;
-        let b: i64 = db.query_row("SELECT COALESCE(SUM(octet_length(html)),0) FROM artboards WHERE canvas_id=? AND id!=?", params![canvas_id, aid], |r| r.get(0))?;
+        let b: i64 = db.query_row("SELECT COALESCE(SUM(zlen(html)),0) FROM artboards WHERE canvas_id=? AND id!=?", params![canvas_id, aid], |r| r.get(0))?;
         let page = sizes(&format!("{others}canvas_id=?2)"), &[aid, canvas_id])?;
         crate::check_page(pos(n) + 1, pos(a).saturating_add(area), Self::weight(pos(b) + bytes, page.into_iter().chain(own.iter().cloned())))?;
         let in_file = "canvas_id IN (SELECT id FROM canvases WHERE file_id=(SELECT file_id FROM canvases WHERE id=?2))";
-        let file: i64 = db.query_row(&format!("SELECT COALESCE(SUM(octet_length(html)),0) FROM artboards WHERE id!=?1 AND {in_file}"),
+        let file: i64 = db.query_row(&format!("SELECT COALESCE(SUM(zlen(html)),0) FROM artboards WHERE id!=?1 AND {in_file}"),
                                      params![aid, canvas_id], |r| r.get(0))?;
         let total = Self::weight(pos(file) + bytes, sizes(&format!("{others}{in_file})"), &[aid, canvas_id])?.into_iter().chain(own.iter().cloned()));
         if total > crate::MAX_FILE_BYTES {
@@ -3449,7 +3510,7 @@ impl Store {
         let mut canvases = self.all(&format!("SELECT v.id, v.title, v.chat_label, v.created_at, v.flow_dir, v.next_number FROM canvases v WHERE v.file_id=? AND {LIVE} ORDER BY v.created_at"), params![file_id])?;
         let ids: Vec<Sql> = canvases.iter().map(|c| Sql::Text(s(c, "id"))).collect();
         let q = if ids.is_empty() { "''".to_string() } else { vec!["?"; ids.len()].join(",") };
-        let artboards = self.all(&format!("SELECT id, canvas_id, label, state, rev, width, height, pos, x, y, updated_at, view_h, html FROM artboards WHERE canvas_id IN ({q})"), params_from_iter(ids.clone()))?;
+        let artboards = self.all(&format!("SELECT id, canvas_id, label, state, rev, width, height, pos, x, y, updated_at, view_h, unz(html) AS html FROM artboards WHERE canvas_id IN ({q})"), params_from_iter(ids.clone()))?;
         let links = self.all(&format!("SELECT canvas_id, key, artboard_id, selector FROM links WHERE canvas_id IN ({q}) ORDER BY rowid"), params_from_iter(ids.clone()))?;
         let comments = self.all(&format!("SELECT id, canvas_id, artboard_id, parent_id, number, anchor, text, author, files, state, reason, created_at, meta \
                                           FROM comments WHERE canvas_id IN ({q}) ORDER BY id"), params_from_iter(ids.clone()))?;
@@ -3695,7 +3756,7 @@ impl Store {
         for a in &d.artboards {
             let Some(cid) = cmap.get(&s(a, "canvas_id")) else { continue };
             tx.execute("INSERT INTO artboards (id, canvas_id, label, html, state, rev, width, height, pos, updated_at, x, y, view_h) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                       params![amap[&s(a, "id")], cid, a["label"].as_str(), s(a, "html"), a["state"].as_str().map(|t| if t == "approved" { "active" } else { t }), a["rev"].as_i64().filter(|n| *n != 0).unwrap_or(1),
+                       params![amap[&s(a, "id")], cid, a["label"].as_str(), squeeze::page(&tx, cid, &s(a, "html"))?, a["state"].as_str().map(|t| if t == "approved" { "active" } else { t }), a["rev"].as_i64().filter(|n| *n != 0).unwrap_or(1),
                                a["width"].as_i64(), a["height"].as_i64(), a["pos"].as_i64(), or_now(&a["updated_at"]), a["x"].as_f64(), a["y"].as_f64(), a["view_h"].as_f64()])?;
             for (sha, _) in &refs[&s(a, "id")] {
                 if let Some(b) = assets.get(sha) { tx.execute("INSERT OR IGNORE INTO blobs VALUES (?,?,?)", params![b.sha, b.mime, b.data])?; }
@@ -4663,7 +4724,7 @@ mod tests {
         assert_eq!(c.query_row("SELECT title FROM canvases", [], |r| r.get::<_, String>(0)).unwrap(), "Orders");
         assert!(c.prepare("SELECT 1 FROM imported").is_err());
         assert!(Store::open_ready(&path).is_ok());
-        Connection::open(&path).unwrap().execute_batch("DROP TABLE imported; PRAGMA user_version=2").unwrap();
+        Connection::open(&path).unwrap().execute_batch("DROP TABLE imported; PRAGMA user_version=3").unwrap();
         let why = Store::open(&path).err().unwrap().to_string();
         assert!(why.contains("newer AnyFeedback") && why.contains("nothing was changed"), "{why}");
         assert!(Connection::open(&path).unwrap().prepare("SELECT 1 FROM imported").is_err());
