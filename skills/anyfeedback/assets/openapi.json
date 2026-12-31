@@ -745,7 +745,7 @@
   },
   "/api/canvas": {
    "post": {
-    "summary": "Create a canvas for a chat, in its file or in `file` (title or id). `listen` in the answer means nobody listens for the chat, with the command to run.",
+    "summary": "Create an empty flow canvas kept in the app for a chat, as /api/flows does with a title, in its file or in `file` (title or id). `listen` in the answer means nobody listens for the chat, with the command to run.",
     "tags": [
      "canvas"
     ],

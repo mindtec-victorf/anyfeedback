@@ -896,11 +896,11 @@ impl App {
             return Ok(json!({"ok": true}));
         }
         if path == "/api/canvas" || path == "/api/flows" {
-            let twin = if b["once"] == true { st.twin(&text(b, "title"), &text(b, "chat_id"), &text(b, "file"), path == "/api/flows")? } else { None };
+            let twin = if b["once"] == true { st.twin(&text(b, "title"), &text(b, "chat_id"), &text(b, "file"), true)? } else { None };
             let mut r = if let Some(t) = twin {
                 t
             } else if path == "/api/canvas" {
-                st.create_canvas(&need(b, "title")?, &need(b, "chat_id")?, &text(b, "chat_label"), &text(b, "file"), b.get("new_file") == Some(&Value::Bool(true)))?
+                st.open_app(&need(b, "title")?, "", Vec::new(), &need(b, "chat_id")?, &text(b, "chat_label"), &text(b, "file"), b.get("new_file") == Some(&Value::Bool(true)))?
             } else if b.get("dir").is_some() {
                 st.open_flow(&need(b, "dir")?, &need(b, "chat_id")?, &text(b, "chat_label"), &text(b, "file"), b.get("new_file") == Some(&Value::Bool(true)))?
             } else {
