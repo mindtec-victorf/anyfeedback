@@ -45,7 +45,8 @@ static PLACE: Mutex<Option<Place>> = Mutex::new(None);
 /// window says it is starting and keeps trying (see `open_when_served`). An argument holding an AnyFeedback address (`http://127.0.0.1:<any port>/c/<id>`, as `anyfeedback
 /// open-canvas` passes it) opens that path of the server instead of the home page, also when the app already runs: the running
 /// window goes there and comes forward; while it is still starting, the last address asked for is the one it opens. On start the app records where it is installed in `app.json` of the state directory
-/// (`{"exe": <path of this executable>}`), so the CLI can open canvases in it.
+/// (`{"exe": <path of this executable>}`), so the CLI can open canvases in it. Started after an update that did not happen (see
+/// `update_failed`), it says so in a dialog and removes the `installing` file the setup may have left in the state directory.
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(move |app, args, _cwd| {
@@ -58,6 +59,15 @@ fn main() {
         .setup(move |app| {
             record();
             let args: Vec<String> = std::env::args().collect();
+            if let Some(tag) = update_failed(&args, env!("CARGO_PKG_VERSION")) {
+                let _ = std::fs::remove_file(anyfeedback::home().join("installing"));
+                let v = env!("CARGO_PKG_VERSION");
+                warn(if portuguese() {
+                    format!("A atualização para {tag} não terminou. Você continua na versão {v}.\n\nBaixe o instalador em {RELEASES}")
+                } else {
+                    format!("The update to {tag} did not finish. You are still on version {v}.\n\nDownload the setup from {RELEASES}")
+                });
+            }
             if !args.iter().any(|a| a == "--hidden") {
                 build(app.handle(), target(&args))?;
             }
@@ -624,35 +634,82 @@ fn newer_release() -> Result<Option<String>, String> {
     Ok(is_newer(&tag, env!("CARGO_PKG_VERSION")).then_some(tag))
 }
 
-/// On Windows, downloads the setup of release `tag` into the temporary folder, checks its SHA-256 against the release's
-/// `SHA256SUMS`, then starts a hidden command that waits two seconds, runs the setup silently (it also updates the CLI in
-/// `~/.anyfeedback/bin`) and opens the updated app, and quits this app so the setup can replace it. Fails, leaving the app
-/// running, when a download fails or the checksum differs. Elsewhere, opens the release page in the browser.
+const KEY: &str = include_str!("../updater.pub");
+
+/// Returns the setup of release `tag`, published under `base`, downloaded into a temporary folder. It is returned only when the
+/// release's `SHA256SUMS.sig` is a signature of its `SHA256SUMS` by `key`, a PEM `PUBLIC KEY` of an ECDSA P-256 pair, and `SHA256SUMS` lists the SHA-256 of
+/// this setup and, for `VERSION`, of `tag` itself, so that the files of another release are refused. Fails when `key` holds no
+/// public key, a download fails or any of these does not hold. The app gives `app/updater.pub` as compiled into it as `key`.
+fn signed_setup(base: &str, tag: &str, key: &str) -> Result<std::path::PathBuf, String> {
+    use base64::Engine;
+    use ring::signature::{UnparsedPublicKey, ECDSA_P256_SHA256_ASN1};
+    let body: String = key.lines().map(str::trim).skip_while(|l| *l != "-----BEGIN PUBLIC KEY-----").skip(1).take_while(|l| !l.starts_with("-----")).collect();
+    let der = base64::engine::general_purpose::STANDARD.decode(body).map_err(|e| e.to_string())?;
+    let point = der.len().checked_sub(65).map(|i| &der[i..]).ok_or("this build has no update key: download the setup from the release page")?;
+    let from = format!("{base}/download/{tag}");
+    let sums = fetch(&format!("{from}/SHA256SUMS"), None)?;
+    let sig = fetch(&format!("{from}/SHA256SUMS.sig"), None)?;
+    UnparsedPublicKey::new(&ECDSA_P256_SHA256_ASN1, point).verify(&sums, &sig).map_err(|_| "the release's signature does not match")?;
+    let sums = String::from_utf8(sums).map_err(|e| e.to_string())?;
+    let listed = |name: &str, bytes: &[u8]| {
+        let got: String = ring::digest::digest(&ring::digest::SHA256, bytes).as_ref().iter().map(|b| format!("{b:02x}")).collect();
+        sums.lines().filter_map(|l| l.split_once(char::is_whitespace)).any(|(sum, file)| file.trim_start().trim_start_matches('*') == name && sum.eq_ignore_ascii_case(&got))
+    };
+    if !listed("VERSION", tag.as_bytes()) { return Err("the signed files are not the ones of this release".into()); }
+    let dir = std::env::temp_dir().join(format!("anyfeedback-update-{tag}"));
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let setup = dir.join(SETUP);
+    fetch(&format!("{from}/{SETUP}"), Some(&setup))?;
+    if !listed(SETUP, &std::fs::read(&setup).map_err(|e| e.to_string())?) { return Err("the setup's checksum does not match SHA256SUMS".into()); }
+    Ok(setup)
+}
+
+/// Returns the hidden command that waits two seconds, runs `setup` silently and then, whether or not it succeeded, opens the app
+/// at `exe` with `--updated-to <tag>` (see `update_failed`).
+#[cfg(windows)]
+fn relaunch(setup: &std::path::Path, exe: &std::path::Path, tag: &str) -> std::process::Command {
+    use std::os::windows::process::CommandExt;
+    let mut c = std::process::Command::new("cmd");
+    c.arg("/C")
+        .raw_arg(format!("\"ping -n 3 127.0.0.1 >nul & \"{}\" /S & start \"\" \"{}\" --updated-to {tag}\"", setup.display(), exe.display()))
+        .creation_flags(0x0800_0000);
+    c
+}
+
+/// Returns the release tag of the `--updated-to <tag>` argument in `args` when it is newer than version `current`, meaning the
+/// update to it did not happen, else `None`.
+fn update_failed<'a>(args: &'a [String], current: &str) -> Option<&'a str> {
+    let tag = args.iter().skip_while(|a| *a != "--updated-to").nth(1)?;
+    is_newer(tag, current).then_some(tag.as_str())
+}
+
+/// On Windows, shows `text` in a warning dialog of its own, without blocking the caller. Does nothing elsewhere.
+fn warn(text: String) {
+    #[cfg(windows)]
+    std::thread::spawn(move || unsafe {
+        use windows::core::{HSTRING, PCWSTR};
+        use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONWARNING, MB_OK, MB_SETFOREGROUND};
+        MessageBoxW(None, PCWSTR(HSTRING::from(text).as_ptr()), PCWSTR(HSTRING::from("AnyFeedback").as_ptr()), MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
+    });
+    #[cfg(not(windows))]
+    drop(text);
+}
+
+/// On Windows, gets the signed setup of release `tag` (see `signed_setup`), then starts the command of `relaunch`, which runs the
+/// setup (it also updates the CLI in `~/.anyfeedback/bin`) and opens the app again, and quits this app so the setup can replace
+/// it. Fails, leaving the app running and running nothing, when the setup cannot be got. Elsewhere, opens the
+/// release page in the browser.
 fn install(app: &AppHandle, tag: &str) -> Result<(), String> {
     if !cfg!(windows) {
         let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
         std::process::Command::new(opener).arg(format!("{RELEASES}/tag/{tag}")).spawn().map_err(|e| e.to_string())?;
         return Ok(());
     }
-    use sha2::{Digest, Sha256};
-    let dir = std::env::temp_dir().join(format!("anyfeedback-update-{tag}"));
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let setup = dir.join(SETUP);
-    fetch(&format!("{RELEASES}/download/{tag}/{SETUP}"), Some(&setup))?;
-    let sums = String::from_utf8_lossy(&fetch(&format!("{RELEASES}/download/{tag}/SHA256SUMS"), None)?).to_string();
-    let want = sums.lines().find(|l| l.trim_end().ends_with(SETUP)).and_then(|l| l.split_whitespace().next()).ok_or("SHA256SUMS does not list the setup")?;
-    let got: String = Sha256::digest(std::fs::read(&setup).map_err(|e| e.to_string())?).iter().map(|b| format!("{b:02x}")).collect();
-    if !got.eq_ignore_ascii_case(want) { return Err("the setup's checksum does not match SHA256SUMS".into()); }
+    let setup = signed_setup(RELEASES, tag, KEY)?;
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        std::process::Command::new("cmd")
-            .arg("/C")
-            .raw_arg(format!("\"ping -n 3 127.0.0.1 >nul & \"{}\" /S && start \"\" \"{}\"\"", setup.display(), exe.display()))
-            .creation_flags(0x0800_0000)
-            .spawn()
-            .map_err(|e| e.to_string())?;
+        relaunch(&setup, &exe, tag).spawn().map_err(|e| e.to_string())?;
     }
     anyfeedback::cli::stop();
     app.exit(0);
@@ -661,7 +718,7 @@ fn install(app: &AppHandle, tag: &str) -> Result<(), String> {
 
 /// Runs the tray's update item on a background thread, showing each step in the item's own text: looking for a release,
 /// downloading it, and then either the update (see `install`), "up to date" or the failure; the item's label comes back
-/// 8 seconds after an "up to date" or a failure.
+/// 8 seconds after an "up to date" or a failure. A failed update is also told in a dialog (see `warn`).
 fn update(app: AppHandle, item: MenuItem<tauri::Wry>) {
     let pt = portuguese();
     let label = labels()[2];
@@ -675,7 +732,11 @@ fn update(app: AppHandle, item: MenuItem<tauri::Wry>) {
                 say(if pt { format!("Baixando {tag}…") } else { format!("Downloading {tag}…") });
                 match install(&app, &tag) {
                     Ok(()) => label.to_string(),
-                    Err(e) => if pt { format!("Não deu para atualizar: {e}") } else { format!("Could not update: {e}") },
+                    Err(e) => {
+                        let t = if pt { format!("Não deu para atualizar: {e}") } else { format!("Could not update: {e}") };
+                        warn(t.clone());
+                        t
+                    }
                 }
             }
             Err(e) => if pt { format!("Não deu para procurar: {e}") } else { format!("Could not look: {e}") },
@@ -731,7 +792,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{dotted, is_newer, target, tooltip, Questions};
+    use super::{dotted, is_newer, signed_setup, target, tooltip, update_failed, Questions, SETUP};
 
     #[test]
     fn only_a_higher_release_tag_is_newer() {
@@ -740,6 +801,70 @@ mod tests {
         assert!(is_newer("v10.0.0", "9.9.9"));
         assert!(!is_newer("v2.1.13", "2.1.13"));
         assert!(!is_newer("v2.1.9", "2.1.13"));
+    }
+
+    #[test]
+    fn only_a_signed_release_gives_a_setup() {
+        let root = std::env::temp_dir().join(format!("anyfeedback-sign-{}", std::process::id()));
+        let tag = "v9.9.9";
+        let files = root.join("download").join(tag);
+        std::fs::create_dir_all(&files).unwrap();
+        let openssl = |args: &[&str]| assert!(std::process::Command::new("openssl").current_dir(&root).args(args).status().unwrap().success(), "openssl {args:?}");
+        for name in ["mine", "other"] {
+            openssl(&["genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256", "-out", &format!("{name}.key")]);
+            openssl(&["pkey", "-in", &format!("{name}.key"), "-pubout", "-out", &format!("{name}.pub")]);
+        }
+        let key = |name: &str| std::fs::read_to_string(root.join(format!("{name}.pub"))).unwrap();
+        let sum = |b: &[u8]| ring::digest::digest(&ring::digest::SHA256, b).as_ref().iter().map(|b| format!("{b:02x}")).collect::<String>();
+        std::fs::write(files.join(SETUP), b"setup").unwrap();
+        std::fs::write(files.join("SHA256SUMS"), format!("{}  {SETUP}\n{}  VERSION\n", sum(b"setup"), sum(tag.as_bytes()))).unwrap();
+        let sig = format!("download/{tag}/SHA256SUMS.sig");
+        openssl(&["dgst", "-sha256", "-sign", "mine.key", "-out", &sig, &format!("download/{tag}/SHA256SUMS")]);
+        let base = format!("file:///{}", root.display().to_string().replace('\\', "/").trim_start_matches('/'));
+        let got = |tag: &str, key: &str| signed_setup(&base, tag, key);
+
+        assert_eq!(std::fs::read(got(tag, &key("mine")).unwrap()).unwrap(), b"setup");
+        assert!(got(tag, &key("other")).unwrap_err().contains("signature"));
+        assert!(got(tag, "").unwrap_err().contains("no update key"));
+        std::fs::rename(&files, root.join("download").join("v10.0.0")).unwrap();
+        assert!(got("v10.0.0", &key("mine")).unwrap_err().contains("not the ones"));
+        std::fs::rename(root.join("download").join("v10.0.0"), &files).unwrap();
+        std::fs::write(files.join(SETUP), b"swapped").unwrap();
+        assert!(got(tag, &key("mine")).unwrap_err().contains("checksum"));
+        std::fs::write(files.join(SETUP), b"setup").unwrap();
+        std::fs::remove_file(root.join(&sig)).unwrap();
+        assert!(got(tag, &key("mine")).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("anyfeedback-update-{tag}")));
+    }
+
+    #[test]
+    fn only_an_older_app_reports_a_failed_update() {
+        let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(update_failed(&args(&["app.exe", "--updated-to", "v2.12.0"]), "2.11.2"), Some("v2.12.0"));
+        assert_eq!(update_failed(&args(&["app.exe", "--updated-to", "v2.12.0"]), "2.12.0"), None);
+        assert_eq!(update_failed(&args(&["app.exe", "--updated-to"]), "2.11.2"), None);
+        assert_eq!(update_failed(&args(&["app.exe", "--hidden"]), "2.11.2"), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_app_opens_again_whether_the_setup_worked_or_not() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback relaunch {}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (setup, app, opened) = (dir.join("setup.cmd"), dir.join("app.cmd"), dir.join("opened.txt"));
+        std::fs::write(&app, "@echo off\r\necho %*>\"%~dp0opened.txt\"\r\nexit\r\n").unwrap();
+        for code in [0, 1] {
+            let _ = std::fs::remove_file(&opened);
+            std::fs::write(&setup, format!("@exit /b {code}\r\n")).unwrap();
+            super::relaunch(&setup, &app, "v9.9.9").status().unwrap();
+            for _ in 0..100 {
+                if std::fs::read_to_string(&opened).is_ok_and(|t| !t.is_empty()) { break; }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            assert_eq!(std::fs::read_to_string(&opened).unwrap().trim(), "--updated-to v9.9.9", "setup exit {code}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
