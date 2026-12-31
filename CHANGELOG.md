@@ -13,7 +13,8 @@
 **What changes**
 
 - **The database takes much less space:** artboards, their versions and the files of a flow are kept compressed, over what the artboards of a
-  canvas share. What the app, an agent and a `.anyc` get back is the same HTML, byte for byte. An older database is converted in the background.
+  canvas share. What the app, an agent and a `.anyc` get back is the same HTML, byte for byte. An older database is converted in the background, and its
+  file shrinks at the next opening.
 - **An update is installed only when its signature matches:** the release signs `SHA256SUMS`, and the app and `install.sh` check it. An update
   that fails opens the app again and says why.
 - **Only you approve:** what an agent marks, what comes in a file or in `flow.json`, and a click inside an artboard never count as your
@@ -34,6 +35,8 @@
 - **Every new canvas is born in the one format,** with a flow.
 - **A check of a flow counts its cards, wires and steps,** and names each card that cuts its text.
 - **The first opening says what it is doing:** the window tells that it is preparing the files, waits for the copy to end, and says what is missing when it fails.
+- **An artboard over the limits of a page is refused** and the others stay as they were.
+- **An answer you sent is never lost:** the agent cannot close a comment, not even as failed, while it has not read your answer.
 - There is no macOS version yet, and the installer no longer looks for one.
 
 ## 2.11.2
