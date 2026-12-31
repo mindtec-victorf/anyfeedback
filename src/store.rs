@@ -2687,6 +2687,27 @@ impl Store {
         self.comment(comment_id)
     }
 
+    /// Resolve the approvals still open in the inbox for each artboard that the release `release` (a comment as `comment` returns it)
+    /// covers and that may be delivered (see `require_delivery`), and return the ids of the canvases that changed. An approval with a
+    /// reply on it stays open, and so does the one of an artboard rejected, held or without proof. The approval itself never changes.
+    pub fn close_approvals(&self, release: &Value) -> Result<Vec<String>> {
+        let one = [json!({"canvas_id": release["canvas_id"], "artboards": release["anchor"]["artboards"]})];
+        let mut changed = Vec::new();
+        for page in release["anchor"]["pages"].as_array().map_or(&one[..], Vec::as_slice) {
+            let cid = page["canvas_id"].as_str().unwrap_or("");
+            let mut closed = 0;
+            for id in page["artboards"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                let open = self.all("SELECT id FROM comments WHERE canvas_id=?1 AND artboard_id=?2 AND parent_id IS NULL AND state='open' AND json_valid(anchor) \
+                                     AND json_extract(anchor, '$.kind')='verdict' AND json_extract(anchor, '$.verdict')='approved' \
+                                     AND NOT EXISTS (SELECT 1 FROM comments r WHERE r.parent_id=comments.id)", params![cid, id])?;
+                if open.is_empty() || !self.ref_of(cid, id).is_ok_and(|a| self.require_delivery(Some(&a), id).is_ok()) { continue; }
+                for c in &open { closed += self.write("UPDATE comments SET state='resolved' WHERE id=? AND state='open'", params![c["id"].as_i64()])?.0; }
+            }
+            if closed > 0 { changed.push(cid.to_string()); }
+        }
+        Ok(changed)
+    }
+
     /// Delete the top-level comment `comment_id` with all its replies and return {id, canvas_id}; fail with `NotFound` when there
     /// is no such comment and `Bad` when `comment_id` is a reply.
     pub fn delete(&self, comment_id: i64) -> Result<Value> {
@@ -4616,6 +4637,39 @@ mod tests {
         assert_eq!((shown()["running"].clone(), shown()["at"].clone()), (json!("2"), json!("1")));
         assert_eq!(st.delivery_proof(&art).unwrap(), Value::Null);
         assert_eq!(st.last_verify(&art).unwrap(), json!({"ok": false, "at": "1", "mode": "structure"}));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_finished_release_takes_the_approvals_it_delivered_out_of_the_inbox() {
+        let dir = std::env::temp_dir().join(format!("anyfeedback-closed-{}", rand::random::<u64>()));
+        let st = Store::open(&dir.join("anyfeedback.db")).unwrap();
+        let cid = st.open_app("Orders", "", Vec::new(), "chat", "lbl", "", true).unwrap()["id"].as_str().unwrap().to_string();
+        let names = ["done", "held", "unproved", "refused", "asked", "outside"];
+        for l in names { st.publish(&cid, l, Some("<h1>x</h1>"), None, None, None, None, None, None).unwrap(); }
+        let verdict = |id: &str, v: &str| st.add_comment(&cid, Some(id), &json!({"kind": "verdict", "verdict": v}), v, "Ana", false, &json!({})).unwrap()["id"].as_i64().unwrap();
+        for l in names {
+            let c = verdict(l, "approved");
+            let art = st.ref_of(&cid, l).unwrap();
+            if l != "unproved" { st.record_verify(&art, &json!({"ok": true, "at": "1", "approved_version": st.rev_now(&cid, l).unwrap()})).unwrap(); }
+            if l == "asked" { st.reply(c, "Which menu?", &[]).unwrap(); }
+        }
+        st.record_check(&st.ref_of(&cid, "held").unwrap(), &json!({"at": "2", "error": "refused"})).unwrap();
+        verdict("refused", "rejected");
+        let waiting = || {
+            let mut l: Vec<String> = st.inbox("chat", 0).unwrap().iter().map(|i| i["artboard_id"].as_str().unwrap().to_string()).collect();
+            l.sort();
+            l
+        };
+        let kept = || (st.all("SELECT * FROM approvals ORDER BY artboard_id", params![]).unwrap(), names.map(|l| st.approved(&st.ref_of(&cid, l).unwrap()).unwrap()));
+        let (all, before) = (waiting(), kept());
+        assert_eq!(all, ["asked", "done", "held", "outside", "refused", "unproved"]);
+        let pages = json!({"canvas_id": cid, "anchor": {"kind": "release", "pages": [{"canvas_id": cid, "artboards": ["done", "held", "unproved", "refused", "asked", "gone"]}]}});
+        assert_eq!(st.close_approvals(&pages).unwrap(), [cid.clone()]);
+        assert_eq!(waiting(), ["asked", "held", "outside", "refused", "unproved"]);
+        assert_eq!(kept(), before);
+        assert!(st.close_approvals(&pages).unwrap().is_empty());
+        assert_eq!(st.close_approvals(&json!({"canvas_id": cid, "anchor": {"kind": "release", "artboards": ["outside"]}})).unwrap(), [cid.clone()]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
