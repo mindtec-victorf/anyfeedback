@@ -372,7 +372,7 @@ def test_ask_pins_a_question_that_reaches_the_agent_when_answered(env, anyfeedba
                                  data=json.dumps({"text": "yes, managers only", "author": "Ana"}).encode(), headers={"Content-Type": "application/json"})
     urllib.request.urlopen(req, timeout=10).read()
     items = cli(env, "inbox", "--chat", "chat-q", "--json")
-    assert [i["id"] for i in items] == [q["id"]] and {**{"images": []}, **items[0]["thread"][-1]} == {"author": "Ana", "text": "yes, managers only", "files": [], "images": []}
+    assert [i["id"] for i in items] == [q["id"]] and {**{"images": []}, **items[0]["thread"][-1]} == {"id": e["id"] + 1, "author": "Ana", "text": "yes, managers only", "files": [], "images": []}
     line = subprocess.run([*CMD, "watch", "--chat", "chat-q", "--once"], env=env, capture_output=True, text=True, encoding="utf-8", timeout=30).stdout
     assert "via=agent answer=yes brief=missing:artboard,page,file " in line and line.strip().endswith(":: yes, managers only")
     r = subprocess.run([*CMD, "ask", "--canvas", c, "--artboard", "list", "--text", "no selector"], env=env, capture_output=True, text=True, timeout=20)
@@ -2113,11 +2113,14 @@ def test_state_and_finish_take_several_comments(env, anyfeedback_home):
 def test_a_canvas_asked_twice_is_one_and_a_failure_says_what_was_saved(env, anyfeedback_home, tmp_path, start):
     page = tmp_path / "a.html"
     page.write_text("<p>a</p>", encoding="utf-8")
-    one = cli(env, start, "--title", "Same", "--chat", "chat-x")
-    assert cli(env, start, "--title", "Same", "--chat", "chat-x") | {"existing": None, "imported": None} == one | {"existing": None, "imported": None}
-    assert cli(env, start, "--title", "Same", "--chat", "chat-y")["id"] != one["id"]
+
+    def made(chat):
+        return json.loads(subprocess.run([*CMD, start, "--title", "Same", "--chat", chat], env=env, capture_output=True, text=True, encoding="utf-8", timeout=20).stdout)
+    one = made("chat-x")
+    assert made("chat-x") | {"existing": None, "imported": None} == one | {"existing": None, "imported": None}
+    assert made("chat-y")["id"] != one["id"]
     a = cli(env, "publish", "--canvas", one["id"], "--label", "A", "--file", str(page))["id"]
-    assert cli(env, start, "--title", "Same", "--chat", "chat-x")["id"] != one["id"]
+    assert made("chat-x")["id"] != one["id"]
 
     def fails(*args):
         r = subprocess.run([*CMD, *args], env=env, capture_output=True, text=True, encoding="utf-8", timeout=20)
