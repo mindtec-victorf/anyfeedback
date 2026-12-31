@@ -886,12 +886,13 @@ body.be #t-width, body.be #t-arch { display: none; }
 .bp-about .i:last-child { width: 12px; height: 12px; }
 .bp-send .line { display: flex; align-items: flex-end; border: 1px solid var(--line2); border-radius: 9px; padding: 3px; background: var(--bg); }
 .bp-send .line:focus-within { border-color: var(--sel); }
-.bp-send .line textarea { flex: 1; min-width: 0; border: 0; background: none; color: inherit; font: var(--fs-ui)/18px var(--f); padding: 6px 4px; resize: none; max-height: 45vh; }
+.bp-send .line textarea { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: inherit; font: var(--fs-ui)/18px var(--f); padding: 6px 4px; resize: none; max-height: 45vh; }
 .bp-send .line button { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 6px; background: none; color: var(--t3); cursor: pointer; padding: 0; }
-.bp-empty { display: flex; flex-direction: column; align-items: center; text-align: center; margin: auto 0; padding: 24px 12px; color: var(--t3); font-size: 13px; }
+.bp-empty { display: flex; flex-direction: column; align-items: center; text-align: center; margin: auto 0; padding: 24px; color: var(--t3); font-size: 13px; }
 .bp-empty > .i { width: 20px; height: 20px; }
 .bp-empty b { margin-top: 10px; color: var(--t1); font-weight: 600; }
 .bp-empty p { margin: 4px 0 0; color: var(--t2); line-height: 1.45; }
+.bp-empty .bp-btn { margin-top: 16px; }
 .ck-page .bp-empty { padding-top: 20vh; }
 .bp-q .wr .bp-go { align-self: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; background: none; padding: 0; color: var(--t2); font: 600 11.5px var(--f); cursor: pointer; }
 .bp-pin { flex: none; width: 20px; height: 20px; border-radius: 50% 50% 50% 4px; display: grid; place-items: center; font: 700 10px var(--f); font-style: normal; border: 1px solid var(--line2); }
